@@ -1,0 +1,31 @@
+# CourseDesk LMS
+
+CourseDesk is a Next.js prototype for classroom support. Use the Demo view menu to switch between Student, Professor, and Administrator without signing in. All seeded records are fictional.
+
+## Run locally
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000. In browser mode, the three views share tickets saved in this browser. To demo the workflow, open a course, submit a titled concern from the bottom-right chat, switch to Professor to reply, and switch to Administrator to assign the ticket. Return to Student to check the unread reply and archive or restore the ticket.
+
+## Connect Supabase
+
+1. Run the SQL in `supabase/schema.sql` in the SQL Editor of a Supabase project.
+2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Keep the secret on the Next.js server.
+3. Restart the Next.js server. It creates an isolated demo workspace per browser using an HTTP-only cookie. The role switcher is unrestricted within that workspace. Use fictional data only.
+4. For a hosted Supabase-backed demo, deploy the full Next.js server with those same environment variables and use HTTPS.
+
+The default analysis is a deterministic rules baseline. It classifies ticket messages, suggests a priority, and provides a readable reason. Recurring issues currently use course and category, with reports from at least two different students. This prototype does not run a trained NLP model or subscribe to live Supabase updates.
+
+## Verify and export
+
+```sh
+npm test
+npm run build
+npm run build:site
+```
+
+The last command produces a static browser-storage demo under `out/`. Supabase-backed mode requires the full Next.js server.
