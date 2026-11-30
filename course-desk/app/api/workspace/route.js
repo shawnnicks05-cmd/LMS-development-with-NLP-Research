@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
-import { applyAction, refreshWorkspace, seedWorkspace } from '../../../lib/workspace.mjs';
+import { applyAction, refreshWorkspace } from '../../../lib/workspace.mjs';
 
 const cookieName = 'coursedesk_workspace';
 const headers = { 'Cache-Control': 'no-store' };
@@ -41,7 +41,7 @@ async function load(id) {
   await database('?on_conflict=id', {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
-    body: JSON.stringify({ id, snapshot: seedWorkspace() }),
+    body: JSON.stringify({ id, snapshot: { tickets: [] } }),
   });
   const [created] = await database(filter);
   if (!created) throw new Error('Workspace was not initialized');

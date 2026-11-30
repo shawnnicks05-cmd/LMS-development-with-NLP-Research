@@ -81,3 +81,15 @@ main { max-width: 1260px; }
 .concern-route small { display: block; margin-top: 4px; color: var(--muted); }
 
 .staff-archive { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+.dashboard-header { margin-bottom: 24px; }
+.dashboard-header h1 { margin: 7px 0 0; font-size: clamp(1.55rem, 3vw, 2.2rem); }
+.dashboard-course { padding: 16px; gap: 8px; border-radius: 8px; }
+.dashboard-course strong { font-size: .96rem; line-height: 1.4; }
+.dashboard-course small, .course-lesson, .dashboard-updates p { color: var(--muted); }
+.course-code { color: #174e7d; font-size: .79rem; font-weight: 700; }
+.course-lesson { margin-top: auto; font-size: .85rem; }
+.dashboard-updates { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 16px; }
+.dashboard-updates h2 { font-size: 1.05rem; }
+.dashboard-updates h3 { margin: 8px 0 4px; font-size: .96rem; }
+.dashboard-updates .text-button { padding-left: 0; }

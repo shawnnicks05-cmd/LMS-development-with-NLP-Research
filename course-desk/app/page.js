@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { applyAction, assigneesFor, courses, demoStudent, isDemoStudent, ticketStudent, priorities, priorityOf, recurringIssues, refreshWorkspace, roles, seedWorkspace, sortTickets, statuses } from '../lib/workspace.mjs';
+import { applyAction, assigneesFor, courses, demoStudent, isDemoStudent, ticketStudent, priorities, priorityOf, recurringIssues, refreshWorkspace, roles, sortTickets, statuses } from '../lib/workspace.mjs';
 
 const storageKey = 'coursedesk-v1';
 const courseFor = id => courses.find(course => course.id === id);
@@ -34,7 +34,7 @@ function Thread({ ticket, role, action, busy }) {
 }
 
 export default function Home() {
-  const [workspace, setWorkspace] = useState(seedWorkspace);
+  const [workspace, setWorkspace] = useState({ tickets: [] });
   const [mode, setMode] = useState('loading');
   const [role, setRole] = useState('Student');
   const [page, setPage] = useState('Dashboard');
@@ -269,13 +269,29 @@ export default function Home() {
       {error && <div className="error" role="alert">{error}{mode === 'error' && <button onClick={() => location.reload()}>Retry loading</button>}</div>}
       <main>
         {studentPage && <>
-          <div className="hero"><div><span className="eyebrow">FIRST SEMESTER</span><h1>{page === 'Dashboard' ? 'Welcome, ' + demoStudent + '.' : 'Courses'}</h1><p>{page === 'Dashboard' ? 'Pick up where you left off in your courses.' : 'Open a course to view its current learning material.'}</p></div></div>
-          <div className="section-heading"><h2>{page === 'Dashboard' ? 'Your courses' : 'Available courses'}</h2><span>{visibleCourses.length} {visibleCourses.length === 1 ? 'course' : 'courses'}</span></div>
-          <div className="course-grid">{visibleCourses.map(item => <button className="course-card" key={item.id} onClick={() => openCourse(item.id)}>
-            <span className={'course-cover ' + item.theme}><span>{item.code}</span><i aria-hidden="true" /></span>
-            <span className="course-text"><strong>{item.title}</strong><small>{item.lesson}</small><span className="course-link">Open course</span></span>
-          </button>)}</div>
-          {page === 'Dashboard' && <section className="announcement"><div className="section-heading"><h2>Course announcements</h2></div><strong>Research defense preparation</strong><p>Review the materials and raise a concern if you need help accessing them.</p></section>}
+          <div className="dashboard-header">
+            <div><span className="eyebrow">First semester</span><h1>{page === 'Dashboard' ? 'Welcome, ' + demoStudent + '.' : 'Courses'}</h1></div>
+          </div>
+          <div>
+            <section aria-labelledby="course-list-heading">
+              <div className="section-heading"><h2 id="course-list-heading">Your courses</h2></div>
+              <div className="course-grid">{visibleCourses.map(item => <button className="course-card dashboard-course" key={item.id} onClick={() => openCourse(item.id)}>
+                <span className={'course-code ' + item.theme}>{item.code}</span>
+                <strong>{item.title}</strong>
+                <small>{item.professor}</small>
+                <span className="course-lesson">{item.lesson}</span>
+              </button>)}</div>
+            </section>
+            {page === 'Dashboard' && <aside className="dashboard-updates" aria-labelledby="updates-heading">
+              <h2 id="updates-heading">Announcements</h2>
+              <article>
+                
+                <h3>Research defense preparation</h3>
+                <p>Review the defense checklist and confirm you can access the required materials.</p>
+                <button className="text-button" onClick={() => openCourse('research')}>View research course</button>
+              </article>
+            </aside>}
+          </div>
         </>}
         {page === 'Course Home' && selectedCourse && <>
           <button className="text-button" onClick={() => navigate('Courses')}>All courses</button>

@@ -113,17 +113,6 @@ export function refreshWorkspace(state) {
   return tickets.every((ticket, index) => ticket === state.tickets[index]) ? state : { ...state, tickets };
 }
 
-export function seedWorkspace() {
-  const samples = [
-    ['CD-101', 'research', 'Defense materials inaccessible', 'Our research defense is tomorrow, but I cannot access the required research materials. Please help.', demoStudent],
-    ['CD-102', 'research', 'Final grade clarification', 'Could you confirm my final grade? I submitted all the requirements.', demoStudent],
-    ['CD-103', 'research', 'Research class schedule', 'Can you confirm our class schedule for Tuesday and Thursday?', 'Sam Cruz'],
-    ['CD-104', 'research', 'Permission denied on defense guide', 'The defense guide says access denied when I try to download it.', 'Sam Cruz'],
-    ['CD-105', 'nlp', 'Module submission question', 'I need help with the activity submission for this module.', 'Jamie Santos']
-  ];
-  return { tickets: samples.map(([id, course, title, body, student], index) => createTicket({ id, course, title, body, student, at: new Date(Date.UTC(2026, 10, 24, 2, 0, 0) - index * 3600000).toISOString() })) };
-}
-
 export function applyAction(state, action, { id, at }) {
   state = refreshWorkspace(state);
   const { kind, ticketId, role, value } = action;

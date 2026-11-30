@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyze, applyAction, priorityOf, recurringIssues, refreshWorkspace, seedWorkspace, sortTickets } from '../lib/workspace.mjs';
+import { analyze, applyAction, createTicket, demoStudent, priorityOf, recurringIssues, refreshWorkspace, sortTickets } from '../lib/workspace.mjs';
+
+function sampleWorkspace() {
+  const samples = [
+    ['CD-101', 'research', 'Defense materials inaccessible', 'Our research defense is tomorrow, but I cannot access the required research materials. Please help.', demoStudent],
+    ['CD-102', 'research', 'Final grade clarification', 'Could you confirm my final grade? I submitted all the requirements.', demoStudent],
+    ['CD-103', 'research', 'Research class schedule', 'Can you confirm our class schedule for Tuesday and Thursday?', 'Sam Cruz'],
+    ['CD-104', 'research', 'Permission denied on defense guide', 'The defense guide says access denied when I try to download it.', 'Sam Cruz'],
+    ['CD-105', 'nlp', 'Module submission question', 'I need help with the activity submission for this module.', 'Jamie Santos']
+  ];
+  return { tickets: samples.map(([id, course, title, body, student], index) => createTicket({ id, course, title, body, student, at: new Date(Date.UTC(2026, 10, 24, 2, 0, 0) - index * 3600000).toISOString() })) };
+}
 
 const at = '2026-11-24T03:00:00.000Z';
 function perform(state, kind, role, value, fields = {}) {
@@ -25,12 +36,12 @@ test('research examples produce readable queue labels', () => {
     assert.equal(outcome.classification, classification);
     assert.equal(outcome.priority, priority);
   }
-  assert.equal(sortTickets(seedWorkspace().tickets)[0].id, 'CD-101');
-  assert.equal(recurringIssues(seedWorkspace().tickets)[0].tickets.length, 2);
+  assert.equal(sortTickets(sampleWorkspace().tickets)[0].id, 'CD-101');
+  assert.equal(recurringIssues(sampleWorkspace().tickets)[0].tickets.length, 2);
 });
 
 test('student, professor and admin share the same ticket lifecycle', () => {
-  let state = applyAction(seedWorkspace(), { kind: 'create', role: 'Student', body: 'I cannot access the guide.', course: 'research' }, { id: 'CD-NEW', at });
+  let state = applyAction(sampleWorkspace(), { kind: 'create', role: 'Student', body: 'I cannot access the guide.', course: 'research' }, { id: 'CD-NEW', at });
   assert.equal(state.tickets[0].title, 'I cannot access the guide');
   assert.equal(state.tickets[0].assignee, 'Prof. Petralba');
   state = perform(state, 'assign', 'Administrator', 'LMS support');
@@ -53,27 +64,27 @@ test('student, professor and admin share the same ticket lifecycle', () => {
 });
 
 test('student actions cannot update another demo student ticket or staff-only fields', () => {
-  const state = seedWorkspace();
+  const state = sampleWorkspace();
   assert.throws(() => perform(state, 'archive', 'Student', true, { ticketId: 'CD-104' }), /unavailable/);
   assert.throws(() => perform(state, 'status', 'Student', 'Resolved', { ticketId: 'CD-101' }), /unavailable/);
 });
 
 test('tickets saved with the previous demo name stay available', () => {
-  const state = seedWorkspace();
+  const state = sampleWorkspace();
   state.tickets[0].student = 'Alex Rivera';
   const updated = perform(state, 'archive', 'Student', true, { ticketId: 'CD-101' });
   assert.equal(updated.tickets[0].archived, true);
 });
 
 test('a professor can update tickets only for their own subject', () => {
-  const state = seedWorkspace();
+  const state = sampleWorkspace();
   const fields = { ticketId: 'CD-105' };
   assert.throws(() => perform(state, 'reply', 'Professor', 'Reply', fields), /another subject/);
   assert.equal(perform(state, 'status', 'Professor', 'Resolved', { ...fields, professorCourse: 'nlp' }).tickets.find(ticket => ticket.id === 'CD-105').status, 'Resolved');
 });
 
 test('generated titles skip polite introductions and stay short', () => {
-  const state = seedWorkspace();
+  const state = sampleWorkspace();
   const submit = body => perform(state, 'create', 'Student', undefined, { course: 'nlp', body }).tickets[0].title;
   assert.equal(submit('Hi sir, goodmorning! I cannot open the module. It is due today.'), 'I cannot open the module');
   assert.ok(Array.from(submit('I need help opening the course module ' + 'because the page keeps failing '.repeat(6))).length <= 64);
@@ -81,7 +92,7 @@ test('generated titles skip polite introductions and stay short', () => {
 });
 
 test('text normalization confusion is reclassified on existing tickets', () => {
-  const state = seedWorkspace();
+  const state = sampleWorkspace();
   const ticket = state.tickets[0];
   ticket.messages[0].text = 'sir the text normalization was confusing how do we learn it';
   ticket.analysis.classification = 'Needs review';
@@ -96,7 +107,7 @@ test('text normalization confusion is reclassified on existing tickets', () => {
 
 test('student and professor archive flags can be changed independently', () => {
   const fields = { ticketId: 'CD-101' };
-  const state = perform(seedWorkspace(), 'professorArchive', 'Professor', true, fields);
+  const state = perform(sampleWorkspace(), 'professorArchive', 'Professor', true, fields);
   assert.equal(state.tickets[0].professorArchived, true);
   assert.equal(state.tickets[0].archived, false);
   const archived = perform(state, 'archive', 'Student', true, fields);
@@ -107,7 +118,7 @@ test('student and professor archive flags can be changed independently', () => {
 });
 
 test('unrelated test-case messages keep the selected course and professor', () => {
-  const state = perform(seedWorkspace(), 'create', 'Student', undefined, { course: 'nlp', body: 'I go to the mall and buy something.' });
+  const state = perform(sampleWorkspace(), 'create', 'Student', undefined, { course: 'nlp', body: 'I go to the mall and buy something.' });
   const [ticket] = state.tickets;
   assert.equal(ticket.title, 'I go to the mall and buy something');
   assert.equal(ticket.analysis.classification, 'Unrelated discussion');
