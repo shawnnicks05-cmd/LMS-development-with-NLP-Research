@@ -1,41 +1,337 @@
-export const demoStudent = 'Shawn Clyde Ares';
+export const demoStudent = "Shawn Clyde Ares";
 export const courses = [
-  { id: 'research', code: 'RES 11049', title: 'Methods of Research in Computing', professor: 'Prof. Petralba', theme: 'green', lesson: 'Research defense preparation', detail: 'Review the defense checklist and confirm access to the required materials.' },
-  { id: 'nlp', code: 'NLP 11053', title: 'Natural Language Processing', professor: 'Prof. Magto', theme: 'blue', lesson: 'Text classification', detail: 'Explore how text is normalized and classified into meaningful categories.' },
-  { id: 'vision', code: 'CV 11076', title: 'Computer Vision', professor: 'Prof. Tejana', theme: 'gold', lesson: 'Image features', detail: 'Review the examples before starting the image features exercise.' }
+  {
+    id: "research",
+    code: "RES 11049",
+    title: "Methods of Research in Computing",
+    professor: "Prof. Petralba",
+    theme: "green",
+    lesson: "Research defense preparation",
+    detail:
+      "Review the defense checklist and confirm access to the required materials.",
+  },
+  {
+    id: "nlp",
+    code: "NLP 11053",
+    title: "Natural Language Processing",
+    professor: "Prof. Magto",
+    theme: "blue",
+    lesson: "Text classification",
+    detail:
+      "Explore how text is normalized and classified into meaningful categories.",
+  },
+  {
+    id: "vision",
+    code: "CV 11076",
+    title: "Computer Vision",
+    professor: "Prof. Tejana",
+    theme: "gold",
+    lesson: "Image features",
+    detail: "Review the examples before starting the image features exercise.",
+  },
 ];
-export const statuses = ['Open', 'In progress', 'Waiting for student', 'Resolved'];
-export const priorities = ['High', 'Medium', 'Low'];
-export const roles = ['Student', 'Professor', 'Administrator'];
+export const statuses = [
+  "Open",
+  "In progress",
+  "Waiting for student",
+  "Resolved",
+];
+export const priorities = ["High", "Medium", "Low"];
+export const roles = ["Student", "Professor", "Administrator"];
 export function assigneesFor(courseId) {
-  const course = courses.find(item => item.id === courseId);
-  return course ? [course.professor, 'LMS support'] : [];
+  const course = courses.find((item) => item.id === courseId);
+  return course ? [course.professor, "LMS support"] : [];
 }
 const ranking = { High: 0, Medium: 1, Low: 2 };
 
+const NLP_STOPWORDS = new Set([
+  "a",
+  "am",
+  "an",
+  "and",
+  "are",
+  "at",
+  "be",
+  "been",
+  "by",
+  "for",
+  "from",
+  "have",
+  "i",
+  "in",
+  "is",
+  "it",
+  "me",
+  "of",
+  "on",
+  "our",
+  "please",
+  "that",
+  "the",
+  "this",
+  "to",
+  "we",
+  "with",
+  "yung",
+]);
+
+const NLP_INTENT_FEATURES = {
+  access: [
+    ["access", 4],
+    ["blocked", 4],
+    ["cannot open", 5],
+    ["cant open", 5],
+    ["cannot", 2],
+    ["open", 2],
+    ["maopen", 5],
+    ["maopen", 5],
+    ["permission", 4],
+    ["login", 4],
+    ["download", 3],
+    ["locked", 4],
+    ["error", 3],
+  ],
+  grade: [
+    ["grade", 5],
+    ["grading", 5],
+    ["score", 4],
+    ["mark", 3],
+    ["grado", 4],
+  ],
+  schedule: [
+    ["schedule", 5],
+    ["what time", 5],
+    ["what day", 5],
+    ["class", 2],
+    ["kailan", 5],
+    ["anong oras", 5],
+  ],
+  coursework: [
+    ["assignment", 4],
+    ["submission", 4],
+    ["submit", 4],
+    ["upload", 4],
+    ["module", 4],
+    ["material", 3],
+    ["requirement", 3],
+    ["exam", 4],
+    ["activity", 3],
+    ["defense", 4],
+  ],
+  clarification: [
+    ["confused", 5],
+    ["confusing", 5],
+    ["confuse", 5],
+    ["do not understand", 5],
+    ["dont understand", 5],
+    ["cannot understand", 5],
+    ["cant understand", 5],
+    ["hard to understand", 5],
+    ["nahihirapan", 5],
+    ["maintindihan", 5],
+    ["learn", 3],
+    ["explain", 4],
+  ],
+  help: [
+    ["help", 4],
+    ["assist", 4],
+    ["problem", 3],
+    ["issue", 3],
+    ["unable", 4],
+    ["struggle", 4],
+    ["struggling", 4],
+    ["need", 2],
+    ["tulong", 4],
+    ["patulong", 4],
+  ],
+  unrelated: [
+    ["mall", 5],
+    ["shopping", 5],
+  ],
+};
+
+const GREETING_FEATURES = new Set([
+  "hi",
+  "hello",
+  "hey",
+  "good",
+  "goodmorning",
+  "morning",
+  "afternoon",
+  "evening",
+  "thanks",
+  "thank",
+  "you",
+  "sir",
+  "miss",
+  "maam",
+  "professor",
+  "po",
+]);
+
+function normalizeNlpText(text) {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’]/gu, "'")
+    .replace(/\bma[- ]?open\b/gu, "maopen")
+    .replace(/\b(can|do)n[' ]?t\b/gu, "$1nt")
+    .replace(/\b(can|do)nt\b/gu, "$1 not")
+    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function lightStem(token) {
+  if (token === "goodmorning") return token;
+  if (token.length <= 4) return token;
+  if (token.endsWith("ies") && token.length > 5)
+    return token.slice(0, -3) + "y";
+  if (token.endsWith("ing") && token.length > 5) return token.slice(0, -3);
+  if (token.endsWith("ed") && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith("es") && token.length > 4) return token.slice(0, -2);
+  if (token.endsWith("s") && token.length > 3) return token.slice(0, -1);
+  return token;
+}
+
+function extractNlpFeatures(text) {
+  const normalized = normalizeNlpText(text);
+  const rawTokens =
+    normalized.match(/[\p{L}\p{N}]+(?:'[\p{L}\p{N}]+)?/gu) || [];
+  const tokens = rawTokens
+    .map(lightStem)
+    .filter((token) => !NLP_STOPWORDS.has(token) && token.length > 1);
+  const tokenSet = new Set(tokens);
+  const bigrams = new Set(
+    tokens.slice(1).map((token, index) => `${tokens[index]} ${token}`),
+  );
+  return { normalized, tokens, tokenSet, bigrams };
+}
+
+function scoreIntent(text, features, intent) {
+  return NLP_INTENT_FEATURES[intent].reduce((score, [feature, weight]) => {
+    const normalizedFeature = normalizeNlpText(feature);
+    const featureTokens = normalizedFeature.split(" ");
+    const matched =
+      featureTokens.length === 1
+        ? features.tokenSet.has(lightStem(normalizedFeature))
+        : text.includes(normalizedFeature);
+    return score + (matched ? weight : 0);
+  }, 0);
+}
+
 export function analyze(messages) {
-  const original = messages.filter(message => message.role === 'Student').map(message => message.text).join(' ');
-  const text = original.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}.'’ ]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  const access = /access|blocked|cannot open|can't open|cant open|won.t open|di (ko |namin )?ma.?open|hindi (ko |namin )?ma.?open|permissions?|login|download|locked|error/.test(text);
-  const deadline = /tomorrow|today|deadline|due tonight|urgent|asap|bukas|ngayon|immediate/.test(text);
-  if (access) return { classification: 'Student concern', category: 'Access issue', priority: deadline ? 'High' : 'Medium', summary: deadline ? 'The student reports an access problem and mentions a deadline or requests urgent help.' : 'The student reports difficulty accessing course resources.', reason: deadline ? 'Access is blocked and the student indicates a time-sensitive need.' : 'The student may need help opening the course resource.' };
-  if (/\bgrade\b|grading|score|mark|grado/.test(text)) return { classification: 'Student concern', category: 'Grade inquiry', priority: 'Medium', summary: 'The student asks for clarification about a grade.', reason: 'The professor can review the grade and explain the result.' };
-  if (/schedule|what time|what day|when is (our |the )?class|kailan|anong oras/.test(text)) return { classification: 'Ordinary question', category: 'Class schedule inquiry', priority: 'Medium', summary: 'The student asks to confirm class timing.', reason: 'The student needs routine course information.' };
-  if (/^(?:(?:miss|sir|ma[.’']?am|professor|mr|ms)[ .]+)?(hi|hello|hey|good\s?morning|good afternoon|good evening|thanks|thank you)([ .]*(sir|miss|ma.am|professor|po|hi|hello|good\s?morning|thanks|thank you))*[ .]*$/.test(text)) return { classification: 'Greeting', category: 'Politeness', priority: 'Low', summary: 'The message is a standalone greeting or acknowledgment.', reason: 'There is no specific issue to act on.' };
-  if (/\bmall\b|shopping/.test(text) && !/course|class|assignment|research/.test(text)) return { classification: 'Unrelated discussion', category: 'Not applicable', priority: 'Low', summary: 'The message does not describe a course issue.', reason: 'There is no course-related action requested.' };
-  if (/assignment|submission|upload|module|material|requirement|exam|activity|defense/.test(text)) return { classification: 'Student concern', category: 'Coursework', priority: deadline ? 'High' : 'Medium', summary: 'The student requests help with coursework.', reason: deadline ? 'The student indicates a time-sensitive coursework issue.' : 'The professor can review the coursework request.' };
-  if (/\b(?:confus(?:ed|ing)|(?:don't|dont|do not|can't|cant|cannot) understand|hard to understand|how (?:do|can|should) (?:we|i) learn|nahihirapan|hindi (?:ko|namin) maintindihan)\b/u.test(text)) {
-    return { classification: 'Student concern', category: 'Course content clarification', priority: 'Medium', summary: 'The student is having difficulty understanding course content and asks for help.', reason: 'The student describes a learning difficulty that the professor can clarify.' };
+  const original = messages
+    .filter((message) => message.role === "Student")
+    .map((message) => message.text)
+    .join(" ");
+  const features = extractNlpFeatures(original);
+  const text = features.normalized;
+  const deadline =
+    /\b(?:tomorrow|today|deadline|due tonight|urgent|asap|bukas|ngayon|immediate)\b/u.test(
+      text,
+    );
+  const scores = Object.keys(NLP_INTENT_FEATURES).reduce((result, intent) => {
+    result[intent] = scoreIntent(text, features, intent);
+    return result;
+  }, {});
+
+  if (scores.access >= 4)
+    return {
+      classification: "Student concern",
+      category: "Access issue",
+      priority: deadline ? "High" : "Medium",
+      summary: deadline
+        ? "The student reports an access problem and mentions a deadline or requests urgent help."
+        : "The student reports difficulty accessing course resources.",
+      reason: deadline
+        ? "Access is blocked and the student indicates a time-sensitive need."
+        : "The student may need help opening the course resource.",
+    };
+  if (scores.grade >= 4)
+    return {
+      classification: "Student concern",
+      category: "Grade inquiry",
+      priority: "Medium",
+      summary: "The student asks for clarification about a grade.",
+      reason: "The professor can review the grade and explain the result.",
+    };
+  if (scores.schedule >= 5)
+    return {
+      classification: "Ordinary question",
+      category: "Class schedule inquiry",
+      priority: "Medium",
+      summary: "The student asks to confirm class timing.",
+      reason: "The student needs routine course information.",
+    };
+  const greetingOnly =
+    features.tokens.length > 0 &&
+    features.tokens.every((token) => GREETING_FEATURES.has(token));
+  if (greetingOnly)
+    return {
+      classification: "Greeting",
+      category: "Politeness",
+      priority: "Low",
+      summary: "The message is a standalone greeting or acknowledgment.",
+      reason: "There is no specific issue to act on.",
+    };
+  if (
+    scores.unrelated >= 5 &&
+    scores.coursework < 3 &&
+    scores.access < 4 &&
+    scores.grade < 4 &&
+    scores.schedule < 5
+  )
+    return {
+      classification: "Unrelated discussion",
+      category: "Not applicable",
+      priority: "Low",
+      summary: "The message does not describe a course issue.",
+      reason: "There is no course-related action requested.",
+    };
+  if (scores.coursework >= 3)
+    return {
+      classification: "Student concern",
+      category: "Coursework",
+      priority: deadline ? "High" : "Medium",
+      summary: "The student requests help with coursework.",
+      reason: deadline
+        ? "The student indicates a time-sensitive coursework issue."
+        : "The professor can review the coursework request.",
+    };
+  if (scores.clarification >= 4) {
+    return {
+      classification: "Student concern",
+      category: "Course content clarification",
+      priority: "Medium",
+      summary:
+        "The student is having difficulty understanding course content and asks for help.",
+      reason:
+        "The student describes a learning difficulty that the professor can clarify.",
+    };
   }
-  const asksForHelp = /\b(?:help|assist(?:ance)?|please|problem|issue|unable|cannot|can['’]?t|need|struggling|tulong|patulong)\b/u.test(text);
-  if (asksForHelp || deadline) {
-    return { classification: 'Student concern', category: 'General course concern', priority: deadline ? 'High' : 'Medium', summary: 'The student raised a general concern for this course.', reason: deadline ? 'The message contains a deadline or urgency cue.' : 'The message contains a request or difficulty for the professor to address.' };
+  if (scores.help >= 2 || deadline) {
+    return {
+      classification: "Student concern",
+      category: "General course concern",
+      priority: deadline ? "High" : "Medium",
+      summary: "The student raised a general concern for this course.",
+      reason: deadline
+        ? "The message contains a deadline or urgency cue."
+        : "The message contains a request or difficulty for the professor to address.",
+    };
   }
-  return { classification: 'Other message', category: 'General course message', priority: 'Low', summary: 'The student sent a general message about this course.', reason: 'The message has no clear request for help or urgency cue.' };
+  return {
+    classification: "Other message",
+    category: "General course message",
+    priority: "Low",
+    summary: "The student sent a general message about this course.",
+    reason: "The message has no clear request for help or urgency cue.",
+  };
 }
 
 export function isDemoStudent(ticket) {
-  return ticket.student === demoStudent || ticket.student === 'Alex Rivera';
+  return ticket.student === demoStudent || ticket.student === "Alex Rivera";
 }
 
 export function ticketStudent(ticket) {
@@ -46,119 +342,275 @@ export function priorityOf(ticket) {
   return ticket.override || ticket.analysis.priority;
 }
 
+function validateAnalysis(analysis) {
+  const classifications = [
+    "Student concern",
+    "Ordinary question",
+    "Greeting",
+    "Unrelated discussion",
+    "Other message",
+  ];
+  if (
+    !analysis ||
+    !classifications.includes(analysis.classification) ||
+    typeof analysis.category !== "string" ||
+    !priorities.includes(analysis.priority) ||
+    typeof analysis.summary !== "string" ||
+    typeof analysis.reason !== "string" ||
+    (analysis.model !== undefined &&
+      (typeof analysis.model !== "string" ||
+        typeof analysis.semanticScore !== "number" ||
+        !Number.isFinite(analysis.semanticScore)))
+  ) {
+    throw new Error("The NLP analysis result is invalid.");
+  }
+}
+
 export function sortTickets(tickets) {
-  return [...tickets].sort((a, b) => (a.status === 'Resolved') - (b.status === 'Resolved') || ranking[priorityOf(a)] - ranking[priorityOf(b)] || b.updatedAt.localeCompare(a.updatedAt));
+  return [...tickets].sort(
+    (a, b) =>
+      (a.status === "Resolved") - (b.status === "Resolved") ||
+      ranking[priorityOf(a)] - ranking[priorityOf(b)] ||
+      b.updatedAt.localeCompare(a.updatedAt),
+  );
 }
 
 export function recurringIssues(tickets) {
   const groups = new Map();
   for (const ticket of tickets) {
-    if (ticket.status === 'Resolved' || ticket.analysis.classification !== 'Student concern') continue;
+    if (
+      ticket.status === "Resolved" ||
+      ticket.analysis.classification !== "Student concern"
+    )
+      continue;
     const key = JSON.stringify([ticket.course, ticket.analysis.category]);
-    const group = groups.get(key) || { key, course: ticket.course, category: ticket.analysis.category, tickets: [] };
+    const group = groups.get(key) || {
+      key,
+      course: ticket.course,
+      category: ticket.analysis.category,
+      tickets: [],
+    };
     group.tickets.push(ticket);
     groups.set(key, group);
   }
-  return [...groups.values()].filter(group => new Set(group.tickets.map(ticket => ticketStudent(ticket))).size > 1);
+  return [...groups.values()].filter(
+    (group) =>
+      new Set(group.tickets.map((ticket) => ticketStudent(ticket))).size > 1,
+  );
 }
 
 function limit(value, max) {
-  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) throw new Error('Enter valid text within the character limit.');
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
+    throw new Error("Enter valid text within the character limit.");
   return value.trim();
 }
 
 function generateTitle(message, analysis) {
-  if (analysis.classification === 'Greeting') return analysis.category;
+  if (analysis.classification === "Greeting") return analysis.category;
   const subject = message
-    .replace(/^(?:(?:hi|hello|hey|good\s?morning|good afternoon|good evening)(?:\s+(?:sir|ma[’']?am|professor|po))?[,!:.\s]+)+/iu, '')
-    .replace(/\s+/g, ' ')
+    .replace(
+      /^(?:(?:hi|hello|hey|good\s?morning|good afternoon|good evening)(?:\s+(?:sir|ma[’']?am|professor|po))?[,!:.\s]+)+/iu,
+      "",
+    )
+    .replace(/\s+/g, " ")
     .trim();
-  const firstSentence = subject.match(/^.+?(?:[.!?](?=\s|$)|$)/u)?.[0].replace(/[.!?]+$/u, '').trim();
-  if (!firstSentence || !/[\p{L}\p{N}]/u.test(firstSentence)) return analysis.category;
+  const firstSentence = subject
+    .match(/^.+?(?:[.!?](?=\s|$)|$)/u)?.[0]
+    .replace(/[.!?]+$/u, "")
+    .trim();
+  if (!firstSentence || !/[\p{L}\p{N}]/u.test(firstSentence))
+    return analysis.category;
   const characters = Array.from(firstSentence);
   if (characters.length <= 64) return firstSentence;
-  const prefix = characters.slice(0, 63).join('');
-  const boundary = prefix.lastIndexOf(' ');
-  return (boundary >= 36 ? prefix.slice(0, boundary) : prefix) + '…';
+  const prefix = characters.slice(0, 63).join("");
+  const boundary = prefix.lastIndexOf(" ");
+  return (boundary >= 36 ? prefix.slice(0, boundary) : prefix) + "…";
 }
 
-export function createTicket({ id, course, title, body, student = demoStudent, at }) {
-  if (!courses.some(item => item.id === course)) throw new Error('Choose a course.');
-  const messages = [{ id, role: 'Student', text: limit(body, 2000), at }];
-  const analysis = analyze(messages);
-  return { id, course, title: title === undefined ? generateTitle(messages[0].text, analysis) : limit(title, 100), student, messages, status: 'Open', override: '', assignee: '', archived: false,
-    unread: false, updatedAt: at, analysis, events: [{ id, text: 'Ticket opened', at }] };
+export function createTicket({
+  id,
+  course,
+  title,
+  body,
+  student = demoStudent,
+  at,
+  analysis: suppliedAnalysis,
+}) {
+  if (!courses.some((item) => item.id === course))
+    throw new Error("Choose a course.");
+  const messages = [{ id, role: "Student", text: limit(body, 2000), at }];
+  const analysis = suppliedAnalysis || analyze(messages);
+  if (suppliedAnalysis) validateAnalysis(suppliedAnalysis);
+  return {
+    id,
+    course,
+    title:
+      title === undefined
+        ? generateTitle(messages[0].text, analysis)
+        : limit(title, 100),
+    student,
+    messages,
+    status: "Open",
+    override: "",
+    assignee: "",
+    archived: false,
+    unread: false,
+    updatedAt: at,
+    analysis,
+    events: [{ id, text: "Ticket opened", at }],
+  };
 }
 
-const previousProfessors = { research: 'Prof. Morgan Reyes', nlp: 'Prof. Taylor Cruz', vision: 'Prof. Jordan Santos' };
+const previousProfessors = {
+  research: "Prof. Morgan Reyes",
+  nlp: "Prof. Taylor Cruz",
+  vision: "Prof. Jordan Santos",
+};
 
 export function refreshWorkspace(state) {
-  const tickets = state.tickets.map(ticket => {
+  const tickets = state.tickets.map((ticket) => {
     const previous = previousProfessors[ticket.course];
-    const professor = courses.find(course => course.id === ticket.course)?.professor;
-    if (previous && professor && (ticket.assignee === previous || ticket.events.some(event => event.text === 'Assigned to ' + previous))) {
+    const professor = courses.find(
+      (course) => course.id === ticket.course,
+    )?.professor;
+    if (
+      previous &&
+      professor &&
+      (ticket.assignee === previous ||
+        ticket.events.some((event) => event.text === "Assigned to " + previous))
+    ) {
       ticket = {
         ...ticket,
         assignee: ticket.assignee === previous ? professor : ticket.assignee,
-        events: ticket.events.map(event => event.text === 'Assigned to ' + previous ? { ...event, text: 'Assigned to ' + professor } : event),
+        events: ticket.events.map((event) =>
+          event.text === "Assigned to " + previous
+            ? { ...event, text: "Assigned to " + professor }
+            : event,
+        ),
       };
     }
-    if (ticket.analysis.classification === 'Unrelated discussion' && ticket.analysis.category === 'General discussion') {
-      const analysis = { ...ticket.analysis, category: 'Not applicable' };
-      return { ...ticket, analysis, title: ticket.title === 'General discussion' ? generateTitle(ticket.messages[0].text, analysis) : ticket.title };
+    if (
+      ticket.analysis.classification === "Unrelated discussion" &&
+      ticket.analysis.category === "General discussion"
+    ) {
+      const analysis = { ...ticket.analysis, category: "Not applicable" };
+      return {
+        ...ticket,
+        analysis,
+        title:
+          ticket.title === "General discussion"
+            ? generateTitle(ticket.messages[0].text, analysis)
+            : ticket.title,
+      };
     }
-    if (ticket.analysis.classification !== 'Needs review' && ticket.analysis.priority !== 'Needs review') return ticket;
+    if (
+      ticket.analysis.classification !== "Needs review" &&
+      ticket.analysis.priority !== "Needs review"
+    )
+      return ticket;
     return { ...ticket, analysis: analyze(ticket.messages) };
   });
-  return tickets.every((ticket, index) => ticket === state.tickets[index]) ? state : { ...state, tickets };
+  return tickets.every((ticket, index) => ticket === state.tickets[index])
+    ? state
+    : { ...state, tickets };
 }
 
 export function applyAction(state, action, { id, at }) {
   state = refreshWorkspace(state);
   const { kind, ticketId, role, value } = action;
-  if (!roles.includes(role)) throw new Error('Choose a demo role.');
-  if (kind === 'create' && role === 'Student') {
-    const created = createTicket({ id, course: action.course, body: action.body, at });
+  if (!roles.includes(role)) throw new Error("Choose a demo role.");
+  if (kind === "create" && role === "Student") {
+    const created = createTicket({
+      id,
+      course: action.course,
+      body: action.body,
+      analysis: action.analysis,
+      at,
+    });
     const [professor] = assigneesFor(created.course);
     created.assignee = professor;
-    created.events.push({ id: id + '-assignment', text: 'Assigned to ' + professor, at });
+    created.events.push({
+      id: id + "-assignment",
+      text: "Assigned to " + professor,
+      at,
+    });
     return { tickets: [created, ...state.tickets] };
   }
-  const ticket = state.tickets.find(item => item.id === ticketId);
-  if (!ticket || (role === 'Student' && !isDemoStudent(ticket))) throw new Error('This ticket is unavailable in this view.');
-  if (role === 'Professor' && action.professorCourse !== ticket.course) throw new Error('This ticket belongs to another subject.');
+  const ticket = state.tickets.find((item) => item.id === ticketId);
+  if (!ticket || (role === "Student" && !isDemoStudent(ticket)))
+    throw new Error("This ticket is unavailable in this view.");
+  if (role === "Professor" && action.professorCourse !== ticket.course)
+    throw new Error("This ticket belongs to another subject.");
   const next = { ...ticket };
   let event;
-  if (kind === 'reply' && role !== 'Administrator' && (role === 'Student' ? !ticket.archived : !ticket.professorArchived) && ticket.status !== 'Resolved') {
-    next.messages = [...ticket.messages, { id, role, text: limit(value, 2000), at }];
-    next.unread = role === 'Professor';
-    if (role === 'Student') {
-      next.analysis = analyze(next.messages);
-      if (ticket.status === 'Waiting for student') next.status = 'In progress';
+  if (
+    kind === "reply" &&
+    role !== "Administrator" &&
+    (role === "Student" ? !ticket.archived : !ticket.professorArchived) &&
+    ticket.status !== "Resolved"
+  ) {
+    next.messages = [
+      ...ticket.messages,
+      { id, role, text: limit(value, 2000), at },
+    ];
+    next.unread = role === "Professor";
+    if (role === "Student") {
+      next.analysis = action.analysis || analyze(next.messages);
+      if (action.analysis) validateAnalysis(action.analysis);
+      if (ticket.status === "Waiting for student") next.status = "In progress";
     }
-    event = next.status === ticket.status ? role + ' replied' : 'Student replied · In progress';
-  } else if (kind === 'archive' && role === 'Student' && typeof value === 'boolean') {
+    event =
+      next.status === ticket.status
+        ? role + " replied"
+        : "Student replied · In progress";
+  } else if (
+    kind === "archive" &&
+    role === "Student" &&
+    typeof value === "boolean"
+  ) {
     next.archived = value;
-  } else if (kind === 'professorArchive' && role === 'Professor' && typeof value === 'boolean') {
+  } else if (
+    kind === "professorArchive" &&
+    role === "Professor" &&
+    typeof value === "boolean"
+  ) {
     next.professorArchived = value;
-    event = value ? 'Removed from professor inbox' : 'Restored to professor inbox';
-  } else if (kind === 'read' && role === 'Student') {
+    event = value
+      ? "Removed from professor inbox"
+      : "Restored to professor inbox";
+  } else if (kind === "read" && role === "Student") {
     next.unread = false;
-  } else if (kind === 'status' && role !== 'Student' && statuses.includes(value)) {
+  } else if (
+    kind === "status" &&
+    role !== "Student" &&
+    statuses.includes(value)
+  ) {
     next.status = value;
-    event = 'Status changed to ' + value;
-  } else if (kind === 'assign' && role === 'Administrator' && (value === '' || assigneesFor(ticket.course).includes(value))) {
+    event = "Status changed to " + value;
+  } else if (
+    kind === "assign" &&
+    role === "Administrator" &&
+    (value === "" || assigneesFor(ticket.course).includes(value))
+  ) {
     next.assignee = value;
-    event = value ? 'Assigned to ' + value : 'Ticket unassigned';
-  } else if (kind === 'priority' && role === 'Professor' && (value === '' || priorities.includes(value))) {
+    event = value ? "Assigned to " + value : "Ticket unassigned";
+  } else if (
+    kind === "priority" &&
+    role === "Professor" &&
+    (value === "" || priorities.includes(value))
+  ) {
     next.override = value;
-    event = value ? 'Priority changed to ' + value : 'Suggested priority restored';
+    event = value
+      ? "Priority changed to " + value
+      : "Suggested priority restored";
   } else {
-    throw new Error('This action is unavailable.');
+    throw new Error("This action is unavailable.");
   }
   if (event) {
     next.updatedAt = at;
     next.events = [...ticket.events, { id, text: event, at }];
   }
-  return { tickets: state.tickets.map(item => item.id === ticketId ? next : item) };
+  return {
+    tickets: state.tickets.map((item) => (item.id === ticketId ? next : item)),
+  };
 }

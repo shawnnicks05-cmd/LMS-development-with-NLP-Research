@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { applyAction, assigneesFor, courses, demoStudent, isDemoStudent, ticketStudent, priorities, priorityOf, recurringIssues, refreshWorkspace, roles, sortTickets, statuses } from '../lib/workspace.mjs';
+import { analyzeSemantically } from '../lib/semantic-nlp.mjs';
 
 const storageKey = 'coursedesk-v1';
 const courseFor = id => courses.find(course => course.id === id);
@@ -143,6 +144,20 @@ export default function Home() {
     setError('');
     try {
       const command = { kind, ticketId, value, role, professorCourse, ...details };
+      const current = mode === 'browser'
+        ? JSON.parse(localStorage.getItem(storageKey) || 'null') || workspace
+        : workspace;
+      if (kind === 'create' && role === 'Student') {
+        command.analysis = await analyzeSemantically([{ role: 'Student', text: details.body }]);
+      } else if (kind === 'reply' && role === 'Student') {
+        const existing = current.tickets.find(item => item.id === ticketId);
+        if (existing) {
+          command.analysis = await analyzeSemantically([
+            ...existing.messages,
+            { role: 'Student', text: value },
+          ]);
+        }
+      }
       let state;
       if (mode === 'supabase') {
         const response = await fetch('/api/workspace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command) });
@@ -150,7 +165,6 @@ export default function Home() {
         if (!response.ok) throw new Error(data.error);
         state = data.state;
       } else {
-        const current = JSON.parse(localStorage.getItem(storageKey) || 'null') || workspace;
         state = applyAction(current, command, { id: 'CD-' + crypto.randomUUID(), at: new Date().toISOString() });
         localStorage.setItem(storageKey, JSON.stringify(state));
       }
@@ -352,7 +366,8 @@ export default function Home() {
             <button type="button" className="text-button" onClick={() => setPanel('list')}>My concerns</button>
             <div className="concern-route"><strong>{courseFor(draft.course)?.title}</strong><small>To {courseFor(draft.course)?.professor}</small></div>
             <label>Message<textarea required maxLength={2000} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} placeholder="Describe what happened." /></label>
-            <div className="panel-actions"><button className="primary" disabled={busy || mode === 'loading' || mode === 'error'}>Submit concern</button><button type="button" className="text-button" onClick={() => { setDraft({ course: '', body: '' }); setPanel('list'); }}>Delete draft</button></div>
+            <small>Analyzed on this device with a multilingual NLP model. The first analysis downloads the model.</small>
+            <div className="panel-actions"><button className="primary" disabled={busy || mode === 'loading' || mode === 'error'}>{busy ? 'Analyzing…' : 'Submit concern'}</button><button type="button" className="text-button" onClick={() => { setDraft({ course: '', body: '' }); setPanel('list'); }}>Delete draft</button></div>
           </form>}
           {panel === 'thread' && ticket && <>
             <div className="panel-actions"><button className="text-button" onClick={() => { setPanel('list'); setConfirmArchive(false); }}>My concerns</button><Badge label={ticket.status} /></div>
@@ -368,7 +383,7 @@ export default function Home() {
     {role !== 'Student' && ticket && !studentPage && page !== 'Course Home' && <div className="drawer-overlay" onClick={() => setActive('')}><section className="drawer" role="region" aria-label="Ticket details" onClick={event => event.stopPropagation()}>
       <div className="drawer-title"><div><small>{ticketLabel(ticket.id)} · {courseFor(ticket.course).code}</small><h2>{ticket.title}</h2><p>{ticketStudent(ticket)}</p></div><button className="icon-button" aria-label="Close ticket details" onClick={() => setActive('')}>×</button></div>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <div className="analysis"><div className="ticket-tags"><Badge label={priorityOf(ticket)} /><Badge label={ticket.analysis.category} /></div><h3>{ticket.analysis.classification}</h3><p>{ticket.analysis.summary}</p><small>{ticket.override ? 'Professor override · Suggested priority: ' + ticket.analysis.priority : 'Suggested priority'} · {ticket.analysis.reason}</small></div>
+      <div className="analysis"><div className="ticket-tags"><Badge label={priorityOf(ticket)} /><Badge label={ticket.analysis.category} /></div><h3>{ticket.analysis.classification}</h3><p>{ticket.analysis.summary}</p><small>{ticket.override ? 'Professor override · Suggested priority: ' + ticket.analysis.priority : 'Suggested priority'} · {ticket.analysis.reason}{ticket.analysis.semanticScore === undefined ? '' : ' · Semantic match score: ' + ticket.analysis.semanticScore}</small></div>
       <div className="filters">
         <label>Status<select value={ticket.status} disabled={busy} onChange={event => action('status', ticket.id, event.target.value)}>{statuses.map(item => <option key={item}>{item}</option>)}</select></label>
         {role === 'Professor' ? <label>Priority override<select value={ticket.override} disabled={busy} onChange={event => action('priority', ticket.id, event.target.value)}><option value="">Use suggestion</option>{priorities.map(item => <option key={item}>{item}</option>)}</select></label> :
