@@ -113,6 +113,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const revision = useRef(-1);
   const launcher = useRef(null);
   const closePanel = useRef(null);
   const { tickets } = workspace;
@@ -138,8 +139,8 @@ export default function Home() {
           if (!response.ok) throw new Error(data.error);
           if (data.mode === "supabase") {
             if (live) {
+              revision.current = data.revision;
               setWorkspace(data.state);
-             
               setMode("supabase");
             }
             return;
@@ -162,6 +163,39 @@ export default function Home() {
       live = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (mode !== "supabase") return;
+    let pending;
+    async function refresh() {
+      if (document.hidden || saving.current || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      try {
+        const response = await fetch("/api/workspace", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && !saving.current && data.revision > revision.current) {
+          revision.current = data.revision;
+          setWorkspace(data.state);
+        }
+      } catch {
+        // Keep the current inbox and retry on the next refresh.
+      } finally {
+        pending = undefined;
+      }
+    }
+    const interval = window.setInterval(refresh, 4000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+      pending?.abort();
+    };
+  }, [mode]);
 
   useEffect(() => {
     if (!panel) return;
@@ -242,6 +276,7 @@ export default function Home() {
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
+        revision.current = data.revision;
         state = data.state;
       } else {
         state = applyAction(current, command, {
