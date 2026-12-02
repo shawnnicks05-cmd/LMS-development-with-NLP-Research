@@ -11,6 +11,8 @@ try {
   for (const file of ['page.js', 'layout.js', 'globals.css']) {
     cpSync(join(root, 'app', file), join(staging, 'app', file));
   }
+  mkdirSync(join(staging, 'data'));
+  cpSync(join(root, 'data', 'categories.json'), join(staging, 'data', 'categories.json'));
   cpSync(join(root, 'lib'), join(staging, 'lib'), { recursive: true });
   cpSync(join(root, 'package.json'), join(staging, 'package.json'));
   writeFileSync(join(staging, 'next.config.mjs'), 'export default { output: "export" };\n');

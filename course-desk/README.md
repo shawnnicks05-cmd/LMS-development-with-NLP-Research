@@ -1,33 +1,41 @@
 # CourseDesk LMS
 
-CourseDesk is a Next.js prototype for classroom support. Use the Demo view menu to switch between Student, Professor, and Administrator without signing in. All seeded records are fictional.
+CourseDesk is a Next.js research prototype for student concerns. A student writes a message from a course, CourseDesk creates and routes the ticket, and the course professor can reply. The administrator can manage tickets across subjects. Workspaces start empty.
 
 ## Run locally
+
+Open the `course-desk` folder in VS Code and run:
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. In browser mode, the three views share tickets saved in this browser. To demo the workflow, open a course, submit a titled concern from the bottom-right chat, switch to Professor to reply, and switch to Administrator to assign the ticket. Return to Student to check the unread reply and archive or restore the ticket.
+Open http://localhost:3000. Use **Demo view** to switch between Student, Professor, and Administrator. To test the workflow, open a course, submit a message through **Concerns**, then switch to the assigned professor to review the ticket and reply.
 
-## Connect Supabase
+## Project structure
 
-1. Run the SQL in `supabase/schema.sql` in the SQL Editor of a Supabase project.
-2. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Keep the secret on the Next.js server.
-3. Restart the Next.js server. It creates an isolated demo workspace per browser using an HTTP-only cookie. The role switcher is unrestricted within that workspace. Use fictional data only.
-4. For a hosted Supabase-backed demo, deploy the full Next.js server with those same environment variables and use HTTPS.
+| Path | Purpose |
+| --- | --- |
+| `app/` | Student, professor, and administrator views, plus the workspace API |
+| `lib/workspace.mjs` | Tickets, replies, routing, and fallback rules |
+| `lib/analysis/` | Category lookup and browser embeddings |
+| `data/categories.json` | Allowed category IDs, definitions, and examples |
+| `supabase/schema.sql` | Database setup |
+| `tests/` | Optional automated checks with temporary sample tickets |
 
-New student concerns and student replies are analyzed in the browser with a multilingual sentence-embedding model (`Xenova/paraphrase-multilingual-MiniLM-L12-v2`). The app embeds each message and compares it with example intents using cosine similarity to classify access, grade, schedule, coursework, clarification, general concern, greeting, unrelated, or other messages. Priority uses deadline cues and semantic urgency matching. The model is downloaded and cached by the browser on first analysis; message text is not sent to the model provider. In Supabase mode, the existing workspace API still receives and stores the ticket as before. Older saved analyses remain compatible and use the rules-based migration fallback until a student adds a new message.
+## Optional setup
 
-This is pretrained semantic classification with hand-curated examples, not a model fine-tuned on CourseDesk data. Validate and expand the examples against representative English and Taglish messages before using the scores for real-world decisions. Recurring issues use course and category, with reports from at least two different students. The app does not subscribe to live Supabase updates.
+**Supabase:** Run `supabase/schema.sql` in the project’s SQL Editor. Copy `.env.example` to `.env.local`, set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, and restart Next.js. Without database configuration, tickets are stored in the browser.
 
-## Verify and export
+## Add dataset examples
 
-```sh
-npm test
-npm run build
-npm run build:site
-```
+Edit `data/categories.json` and add representative messages to the `examples` array for each matching category. Include paraphrases and relevant languages, then reload the app. The browser compares student text with those examples using multilingual sentence embeddings and cosine similarity. It assigns priority using urgency rules.
 
-The last command produces a static browser-storage demo under `out/`. Supabase-backed mode requires the full Next.js server.
+The pretrained model files download to the browser on first use. Inference runs in the browser, and student messages go only to the workspace API when Supabase storage is enabled. If the model cannot load, local rules categorize the message. See [the research plan](NLP-RESEARCH-PLAN.md) for evaluation and planned scoring.
+
+## Developer commands
+
+- `npm test` runs optional automated checks.
+- `npm run build` builds the full Next.js app.
+- `npm run build:site` exports a browser-storage demo to `out/`.

@@ -29,7 +29,7 @@ Document what belongs in each category and how to handle overlapping cases. For 
 
 ### 2. Curate example phrases
 
-Add generalized, privacy-safe examples to the intent prototypes in `lib/semantic-nlp.mjs`. Include varied English, Taglish, and Cebuano wording, such as:
+Add generalized, privacy-safe examples to the per-category examples in `data/categories.json`. Include varied English, Taglish, and Cebuano wording, such as:
 
 - A student cannot submit a research project because of a family emergency.
 - A student is unwell and cannot complete coursework today.

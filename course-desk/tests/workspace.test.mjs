@@ -10,7 +10,7 @@ import {
   refreshWorkspace,
   sortTickets,
 } from "../lib/workspace.mjs";
-import { classifySemanticScores } from "../lib/semantic-nlp.mjs";
+import { classifySemanticScores } from "../lib/analysis/semantic-nlp.mjs";
 
 function sampleWorkspace() {
   const samples = [
