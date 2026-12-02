@@ -236,6 +236,49 @@ export default function Home() {
     }
   }
 
+  async function saveCommand(command) {
+    if (mode === "supabase") {
+      const response = await fetch("/api/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      if (data.revision >= revision.current) {
+        revision.current = data.revision;
+        setWorkspace(data.state);
+      }
+      return data.state;
+    }
+
+    const current = JSON.parse(localStorage.getItem(storageKey) || "null") || workspace;
+    const state = applyAction(current, command, {
+      id: "CD-" + crypto.randomUUID(),
+      at: new Date().toISOString(),
+    });
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    setWorkspace(state);
+    return state;
+  }
+
+  async function refineAnalysis(ticket) {
+    const studentMessage = ticket.messages.findLast((message) => message.role === "Student");
+    if (!studentMessage) return;
+    try {
+      const analysis = await analyzeSemantically(ticket.messages);
+      await saveCommand({
+        kind: "refineAnalysis",
+        role: "Student",
+        ticketId: ticket.id,
+        messageId: studentMessage.id,
+        analysis,
+      });
+    } catch {
+      // The ticket has already been saved with the fallback analysis.
+    }
+  }
+
   async function action(kind, ticketId, value, details = {}) {
     if (saving.current || !["supabase", "browser"].includes(mode)) return false;
     saving.current = true;
@@ -250,42 +293,13 @@ export default function Home() {
         professorCourse,
         ...details,
       };
-      const current =
-        mode === "browser"
-          ? JSON.parse(localStorage.getItem(storageKey) || "null") || workspace
-          : workspace;
-      if (kind === "create" && role === "Student") {
-        command.analysis = await analyzeSemantically([
-          { role: "Student", text: details.body },
-        ]).catch(() => undefined);
-      } else if (kind === "reply" && role === "Student") {
-        const existing = current.tickets.find((item) => item.id === ticketId);
-        if (existing) {
-          command.analysis = await analyzeSemantically([
-            ...existing.messages,
-            { role: "Student", text: value },
-          ]).catch(() => undefined);
-        }
+      const state = await saveCommand(command);
+      if (role === "Student" && (kind === "create" || kind === "reply")) {
+        const savedTicket = kind === "create"
+          ? state.tickets[0]
+          : state.tickets.find((item) => item.id === ticketId);
+        if (savedTicket) void refineAnalysis(savedTicket);
       }
-      let state;
-      if (mode === "supabase") {
-        const response = await fetch("/api/workspace", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        revision.current = data.revision;
-        state = data.state;
-      } else {
-        state = applyAction(current, command, {
-          id: "CD-" + crypto.randomUUID(),
-          at: new Date().toISOString(),
-        });
-        localStorage.setItem(storageKey, JSON.stringify(state));
-      }
-      setWorkspace(state);
       return state;
     } catch (failure) {
       setError(failure.message || "The update could not be saved.");
@@ -977,7 +991,7 @@ export default function Home() {
                           busy || mode === "loading" || mode === "error"
                         }
                       >
-                        {busy ? "Analyzing…" : "Submit concern"}
+                        {busy ? "Sending…" : "Submit concern"}
                       </button>
                       <button
                         type="button"

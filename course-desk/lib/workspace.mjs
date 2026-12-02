@@ -541,6 +541,17 @@ export function applyAction(state, action, { id, at }) {
     throw new Error("This ticket is unavailable in this view.");
   if (role === "Professor" && action.professorCourse !== ticket.course)
     throw new Error("This ticket belongs to another subject.");
+  if (kind === "refineAnalysis" && role === "Student") {
+    const latest = ticket.messages.findLast((message) => message.role === "Student");
+    if (!latest || latest.id !== action.messageId || ticket.status === "Resolved") return state;
+    validateAnalysis(action.analysis);
+    return {
+      ...state,
+      tickets: state.tickets.map((item) =>
+        item.id === ticketId ? { ...item, analysis: action.analysis } : item,
+      ),
+    };
+  }
   const next = { ...ticket };
   let event;
   if (

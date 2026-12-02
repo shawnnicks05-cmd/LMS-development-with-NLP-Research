@@ -44,11 +44,45 @@ async function load(id) {
   return created;
 }
 
-export async function GET() {
+async function save(id, revision, state) {
+  const result = await database('?id=eq.' + id + '&revision=eq.' + revision + '&select=revision', {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ snapshot: state, revision: revision + 1 }),
+  });
+  return result[0]?.revision;
+}
+
+async function importLegacyWorkspace(id, legacyId) {
+  const [legacy] = await database('?id=eq.' + legacyId + '&select=snapshot');
+  const oldTickets = legacy?.snapshot.tickets ?? [];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const shared = await load(id);
+    const existing = new Set(shared.snapshot.tickets.map(ticket => ticket.id));
+    const missing = oldTickets.filter(ticket => !existing.has(ticket.id));
+    if (!missing.length) return shared;
+    const snapshot = { ...shared.snapshot, tickets: [...shared.snapshot.tickets, ...missing] };
+    const revision = await save(id, shared.revision, snapshot);
+    if (revision !== undefined) return { revision, snapshot };
+  }
+  throw new Error('Could not import the previous workspace after concurrent updates.');
+}
+
+export async function GET(request) {
   if (!serviceUrl || !secret) return Response.json({ mode: 'browser' }, { headers });
   try {
-    const workspace = await load(workspaceId());
-    return Response.json({ mode: 'supabase', workspaceScope: 'shared', revision: workspace.revision, state: refreshWorkspace(workspace.snapshot) }, { headers });
+    const id = workspaceId();
+    const legacyId = request.cookies.get('coursedesk_workspace')?.value.toLowerCase();
+    const migrate = legacyId && legacyId !== id && idFormat.test(legacyId);
+    const workspace = migrate ? await importLegacyWorkspace(id, legacyId) : await load(id);
+    const response = Response.json({
+      mode: 'supabase',
+      workspaceScope: 'shared',
+      revision: workspace.revision,
+      state: refreshWorkspace(workspace.snapshot),
+    }, { headers });
+    if (migrate) response.headers.append('Set-Cookie', 'coursedesk_workspace=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+    return response;
   } catch (error) {
     console.error(error.message);
     return Response.json({ error: 'The shared database could not be reached. Check the Supabase configuration.' }, { status: 503, headers });
@@ -73,12 +107,9 @@ export async function POST(request) {
       } catch (error) {
         return Response.json({ error: error.message }, { status: 400, headers });
       }
-      const result = await database('?id=eq.' + id + '&revision=eq.' + revision + '&select=revision', {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ snapshot: state, revision: revision + 1 }),
-      });
-      if (result.length) return Response.json({ state, revision: result[0].revision }, { headers });
+      if (state === snapshot) return Response.json({ state, revision }, { headers });
+      const savedRevision = await save(id, revision, state);
+      if (savedRevision !== undefined) return Response.json({ state, revision: savedRevision }, { headers });
     }
     return Response.json({ error: 'The ticket changed during this update. Try again.' }, { status: 409, headers });
   } catch (error) {

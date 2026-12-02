@@ -371,3 +371,25 @@ test("unrelated test-case messages keep the selected course and professor", () =
   assert.equal(ticket.course, "nlp");
   assert.equal(ticket.assignee, "Prof. Magto");
 });
+
+test("background analysis preserves the thread and ignores stale student messages", () => {
+  const at = "2026-12-02T00:00:00.000Z";
+  const created = applyAction({ tickets: [] }, {
+    kind: "create", role: "Student", course: "research", body: "I cannot open the file.",
+  }, { id: "new", at });
+  const saved = applyAction(created, {
+    kind: "priority", role: "Professor", professorCourse: "research", ticketId: "new", value: "Low",
+  }, { id: "override", at });
+  const command = {
+    kind: "refineAnalysis", role: "Student", ticketId: "new", messageId: "new",
+    analysis: { ...saved.tickets[0].analysis, priority: "High" },
+  };
+  const refined = applyAction(saved, command, { id: "analysis", at });
+  assert.equal(refined.tickets[0].analysis.priority, "High");
+  assert.equal(priorityOf(refined.tickets[0]), "Low");
+  assert.deepEqual(refined.tickets[0].messages, saved.tickets[0].messages);
+  const replied = applyAction(refined, {
+    kind: "reply", role: "Student", ticketId: "new", value: "It opens now.",
+  }, { id: "reply", at });
+  assert.equal(applyAction(replied, command, { id: "stale", at }), replied);
+});
