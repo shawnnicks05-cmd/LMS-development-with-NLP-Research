@@ -970,12 +970,6 @@ export default function Home() {
                         placeholder="Describe what happened."
                       />
                     </label>
-                    {serverClassifier && (
-                      <small>
-                        Student messages are sent to the configured model for
-                        categorization.
-                      </small>
-                    )}
                     <div className="panel-actions">
                       <button
                         className="primary"
