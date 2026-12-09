@@ -1,10 +1,15 @@
 """CourseDesk's Python web application."""
 from concurrent.futures import ThreadPoolExecutor
 import os
+from pathlib import Path
 from secrets import compare_digest, token_urlsafe
+import sys
 
 from dotenv import dotenv_values
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
+
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nlp.analyzer import analyze
 from python_web.storage import ROOT, Workspace
@@ -18,8 +23,9 @@ def create_app(workspace=None, analyzer=analyze):
     # Flask CLI can preload blank .env placeholders before the app factory runs.
     config = dotenv_values(ROOT / ".env") | dotenv_values(ROOT / ".env.local")
     for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_WORKSPACE_ID", "FLASK_SECRET_KEY"):
-        if not os.getenv(key) and config.get(key):
-            os.environ[key] = config[key]
+        value = config.get(key)
+        if value and not os.getenv(key):
+            os.environ[key] = value
     app = Flask(__name__)
     app.config.update(SECRET_KEY=os.getenv("FLASK_SECRET_KEY") or token_urlsafe(32),
                       MAX_CONTENT_LENGTH=16_384, SESSION_COOKIE_SAMESITE="Lax")
@@ -39,8 +45,10 @@ def create_app(workspace=None, analyzer=analyze):
     def refine(ticket_id, message_id):
         def recent_ticket(state):
             ticket = next((item for item in state["tickets"] if item["id"] == ticket_id), None)
-            latest = next((message for message in reversed(ticket["messages"]) if message["role"] == "Student"), None) if ticket else None
-            if latest and latest["id"] == message_id and ticket["status"] != "Resolved":
+            if ticket is None or ticket["status"] == "Resolved":
+                return None
+            latest = next((message for message in reversed(ticket["messages"]) if message["role"] == "Student"), None)
+            if latest and latest["id"] == message_id:
                 return ticket
             return None
 
@@ -117,28 +125,39 @@ def create_app(workspace=None, analyzer=analyze):
             abort(403)
         role, course, tab = context()
         kind = request.form.get("action")
-        location = {"role": role, "course": course, "tab": tab}
-        if role == "Administrator":
-            location["view"] = "Ticket Queue"
-        if role == "Student":
-            location["chat"] = "1"
-            if request.form.get("archived") == "1":
-                location["archived"] = "1"
+        selected_ticket_id = None
         try:
-            ticket_id, message_id = store.change(lambda state: apply_action(state, role, course, request.form))
+            result = store.change(lambda state: apply_action(state, role, course, request.form))
+            if result is None:
+                raise ValueError("No ticket change was made.")
+            ticket_id, message_id = result
             if message_id:
                 worker.submit(refine, ticket_id, message_id)
             if kind != "archive":
-                location["ticket"] = ticket_id
+                selected_ticket_id = ticket_id
         except ValueError as error:
             flash(str(error))
         except Exception as error:
             app.logger.error("Could not save workspace (%s)", type(error).__name__)
             flash("Could not save the change. Try again.")
-        return redirect(url_for("index", **location), code=303)
+        destination = url_for(
+            "index",
+            role=role,
+            course=course,
+            tab=tab,
+            view="Ticket Queue" if role == "Administrator" else None,
+            chat="1" if role == "Student" else None,
+            archived="1" if role == "Student" and request.form.get("archived") == "1" else None,
+            ticket=selected_ticket_id,
+        )
+        return redirect(destination, code=303)
 
     @app.get("/health")
     def health():
         return jsonify(server="python", storage=store.mode)
 
     return app
+
+
+if __name__ == "__main__":
+    create_app().run(host="127.0.0.1", port=5000)
