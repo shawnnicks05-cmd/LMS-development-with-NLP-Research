@@ -5,3 +5,7 @@ node_modules/
 out/
 *.tsbuildinfo
 .site-export/
+
+.venv/
+__pycache__/
+.course-desk.sqlite3*

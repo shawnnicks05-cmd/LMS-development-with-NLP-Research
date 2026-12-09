@@ -1,0 +1,7 @@
+[
+  {"id":"DEMO-001","message":"Our research defense is tomorrow, but I cannot access the required materials.","classification":"Student concern","category":"Access issue","priority":"High"},
+  {"id":"DEMO-002","message":"Could you confirm whether this is my final grade?","classification":"Student concern","category":"Grade inquiry","priority":"Medium"},
+  {"id":"DEMO-003","message":"Is our class schedule on Tuesday and Thursday?","classification":"Ordinary question","category":"Class schedule inquiry","priority":"Medium"},
+  {"id":"DEMO-004","message":"Miss, goodmorning!","classification":"Greeting","category":"Politeness","priority":"Low"},
+  {"id":"DEMO-005","message":"I go to the mall and buy something.","classification":"Unrelated discussion","category":"Not applicable","priority":"Low"}
+]

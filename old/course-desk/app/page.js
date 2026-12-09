@@ -15,7 +15,6 @@ import {
   sortTickets,
   statuses,
 } from "../lib/workspace.mjs";
-import { analyzeSemantically } from "../lib/analysis/semantic-nlp.mjs";
 
 const storageKey = "coursedesk-v1";
 const courseFor = (id) => courses.find((course) => course.id === id);
@@ -264,9 +263,17 @@ export default function Home() {
 
   async function refineAnalysis(ticket) {
     const studentMessage = ticket.messages.findLast((message) => message.role === "Student");
-    if (!studentMessage) return;
+    if (!studentMessage || process.env.NEXT_PUBLIC_STATIC_DEMO === "1") return;
     try {
-      const analysis = await analyzeSemantically(ticket.messages);
+      const text = ticket.messages.filter(message => message.role === "Student")
+        .map(message => message.text).join(" ").slice(-12000);
+      const response = await fetch("/api/analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!response.ok) return;
+      const { analysis } = await response.json();
       await saveCommand({
         kind: "refineAnalysis",
         role: "Student",

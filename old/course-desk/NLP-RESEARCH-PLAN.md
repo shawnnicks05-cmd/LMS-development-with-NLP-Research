@@ -63,7 +63,7 @@ Keep staff priority overrides available. The semantic match score is a similarit
 
 - Use generalized or anonymized examples; do not put names or sensitive personal ticket text into model prototypes.
 - Avoid predicting diagnoses or severity from health-related wording.
-- Keep inference in the browser as currently designed; the pretrained model is downloaded and cached by the browser.
+- Inference runs in the local Python worker. The pretrained model is downloaded and cached on the machine running Next.js.
 - Make clear that tickets may still be sent to and stored by the configured CourseDesk workspace service.
 
 ## Suggested completion criteria

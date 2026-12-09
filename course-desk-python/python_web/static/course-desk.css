@@ -1,0 +1,103 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color: #223546; background: #f6f8fb; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #18598d; }
+button, input, select, textarea { font: inherit; }
+button, select, input, textarea { border: 1px solid #aebdcc; border-radius: 7px; padding: .45rem .65rem; background: #fff; color: inherit; }
+button, summary, select { cursor: pointer; }
+button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid #236dac; outline-offset: 3px; }
+.primary, .chat summary { background: #18598d; border-color: #18598d; color: white; font-weight: 700; }
+.topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; background: #2e4354; padding: .65rem max(1rem, calc((100vw - 70rem)/2)); }
+.brand { font-weight: 750; color: white; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem; }
+nav a { display: inline-block; text-decoration: none; padding: .4rem .7rem; border-radius: 6px; }
+.topbar nav a { color: #fff; }
+nav a.active, .topbar nav a.active { background: #eaf3fc; color: #164970; }
+main { max-width: 72rem; margin: auto; padding: 2rem 1rem 6rem; }
+h1, h2, h3, p { margin: 0 0 .65rem; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.35rem); }
+h2 { font-size: 1.15rem; }
+.muted, small { color: #546776; }
+.courses { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem,100%), 1fr)); gap: 1rem; margin-top: 1rem; }
+.course, .detail, #ticket-list { background: white; border: 1px solid #dae3ed; border-radius: 8px; }
+.course { display: grid; padding: 1rem; gap: .35rem; color: inherit; text-decoration: none; }
+.course:hover, .course[aria-current] { border-color: #548bb8; }
+.course span { color: #4c6578; }
+.filters, .controls, .heading { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.heading { justify-content: space-between; }
+label, .stack { display: grid; gap: .3rem; }
+.stack { margin: .8rem 0; }
+.stack button { justify-self: start; }
+textarea { min-height: 5rem; resize: vertical; width: 100%; }
+.tabs { margin-bottom: .65rem; }
+.ticket { display: flex; justify-content: space-between; gap: .5rem; align-items: center; padding: .7rem; color: inherit; text-decoration: none; border-bottom: 1px solid #e5edf3; }
+.ticket:last-child { border-bottom: 0; }
+.ticket:hover { background: #f1f7fd; }
+.ticket small { display: block; }
+.tags { display: flex; gap: .3rem; flex-wrap: wrap; }
+.badge { display: inline-block; white-space: nowrap; border-radius: 999px; padding: .1rem .45rem; background: #e9f0f5; font-size: .79rem; }
+.high { background: #fee7e9; color: #8d2534; }
+.medium { background: #fff0d8; color: #734917; }
+.low { background: #e7f3ed; color: #245943; }
+.detail, .analysis { padding: 1rem; margin: 1rem 0; }
+.analysis, .thread article { background: #edf4fa; border-radius: 7px; }
+.thread { display: grid; gap: .55rem; margin: .75rem 0; }
+.thread article { padding: .65rem; overflow-wrap: anywhere; }
+.thread p { margin: .15rem 0 0; white-space: pre-wrap; }
+.chat { position: fixed; right: 1rem; bottom: 1rem; max-width: min(25rem, calc(100vw - 2rem)); z-index: 1; }
+.chat[open] { width: 25rem; box-shadow: 0 5px 30px #22354635; border-radius: 10px; }
+.chat summary { width: max-content; margin-left: auto; padding: .65rem .95rem; border-radius: 999px; }
+.chat[open] summary { width: 100%; border-radius: 10px 10px 0 0; }
+.chat-body { max-height: min(70vh, 42rem); overflow: auto; padding: .9rem; background: white; border-radius: 0 0 10px 10px; }
+.alert, .empty { padding: .7rem; }
+.alert { background: #fee7e9; color: #8d2534; }
+@media (max-width: 550px) { .ticket { display: grid; } .topbar { align-items: start; flex-direction: column; } }
+.course-lesson { margin-top: 1.25rem; background: white; border: 1px solid #dae3ed; border-radius: 8px; padding: 1rem; } .course-action { display: inline-block; padding: .4rem .65rem; border-radius: 7px; text-decoration: none; }
+
+/* Keep the Flask markup aligned with the original workspace layout. */
+:root { background: #fff; }
+.app-shell .topbar { background: #f8fafc; color: var(--ink); padding: 0 34px; height: 68px; }
+.app-shell .topbar label { display: flex; align-items: center; gap: 8px; }
+.app-shell .topbar select { width: auto; }
+.app-shell main { max-width: 1260px; padding: 30px 34px 100px; }
+.sidebar nav { display: grid; }
+.sidebar nav a, .sidebar nav button {
+  display: grid; justify-items: center; gap: 5px; padding: 9px 4px;
+  border: 0; background: transparent; color: #f1f5f9; text-align: center;
+  font-size: .84rem; line-height: 1.25; font-weight: 600;
+}
+.sidebar nav a:hover, .sidebar nav button:hover { background: #40586d; }
+.sidebar nav .current, .sidebar nav [aria-expanded="true"] { background: #ecf3fb; color: #174e7d; }
+.brand { font-weight: 700; }
+dialog.course-navigation { margin: 0; border: 0; max-height: none; height: 100dvh; background: #fff; }
+dialog.course-navigation::backdrop { background: transparent; }
+.course-navigation li a { display: block; padding: 13px 2px; text-decoration: none; }
+.course-navigation li a:hover { background: #f1f6fb; }
+.course-card { text-decoration: none; }
+.app-shell .chat { right: 22px; bottom: 20px; }
+.app-shell .chat[open] { display: flex; flex-direction: column; align-items: end; box-shadow: none; }
+.app-shell .chat summary { border-radius: 999px; width: max-content; order: 1; margin-top: 8px; list-style: none; }
+.app-shell .chat-body { width: 100%; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 40px #0d322e35; }
+@media (max-width: 670px) {
+  .app-shell .topbar { height: auto; min-height: 47px; padding: 6px 12px; }
+  .app-shell main { padding: 15px 12px 85px; }
+  .sidebar nav { display: flex; }
+  .sidebar nav a, .sidebar nav button { display: flex; align-items: center; }
+  .app-shell .chat { right: 12px; bottom: 12px; }
+}
+
+.app-shell .chat-body { padding: 0; overflow: hidden; max-height: none; }
+.chat-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #18598d; color: #fff; padding: 10px 14px; }
+.chat-heading small { display: block; color: #e3f0fa; }
+.chat-content { padding: 12px; max-height: min(60dvh, 32rem); overflow: auto; overscroll-behavior: contain; }
+.chat-list-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 6px; }
+.chat-list-heading h2 { margin: 0; font-size: 1rem; }
+.chat-list-heading a { font-size: .86rem; }
+.app-shell .chat .composer summary { border-radius: 7px; margin: 0; padding: 6px 10px; }
+.chat .composer[open] > summary { display: none; }
+.chat-content:has(.composer[open]) .chat-list { display: none; }
+.chat .ticket { padding: 10px 8px; gap: 8px; }
+.chat .ticket > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.chat .ticket small { font-size: .78rem; }
+.chat .tags { flex-shrink: 0; justify-content: end; max-width: 6.5rem; }
+@media (max-width: 550px) { .chat .ticket { display: flex; } }
