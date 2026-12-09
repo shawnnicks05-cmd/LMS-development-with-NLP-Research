@@ -21,14 +21,14 @@
 <section id="ticket-list" aria-label="Tickets">
   {% for ticket in visible %}
     <a class="ticket" href="{{ url_for('index', role=role, course=course, tab=tab, archived='1' if archived else '', chat='1' if role=='Student' else '', status=status, q=search, view=view, metric=metric, ticket=ticket.id) }}">
-      <span><strong>{{ ticket.title }}</strong><small>{{ courses[ticket.course].code if ticket.course in courses else ticket.course }} · {{ ticket.student }}{% if role == 'Student' and ticket.unread %} · New reply{% endif %}</small></span>
+      <span><strong>{{ ticket.title }}</strong><small>{{ courses[ticket.course].code if ticket.course in courses else ticket.course }} · {{ ticket.student }}{% set count = unread_count(ticket, role) %}{% if count %} · {{ count }} unread{% endif %}</small></span>
       <span class="tags"><span class="badge {{ priority(ticket)|lower }}">{{ priority(ticket) }}</span><span class="badge">{{ ticket.status }}</span></span>
     </a>
   {% else %}<p class="muted empty">No tickets in this view.</p>{% endfor %}
 </section>
 {% endmacro %}
 {% macro thread(ticket) %}
-  <h2>{{ ticket.title }}</h2>
+  <h2 class="thread-title">{{ ticket.title }}</h2>
   <p class="muted">{{ ticket.student }} · {{ ticket.assignee or 'Unassigned' }} · {{ ticket.status }}</p>
   {% if role != 'Student' %}
     <div class="analysis"><span class="badge {{ priority(ticket)|lower }}">{{ priority(ticket) }}</span> <strong>{{ ticket.analysis.category }}</strong>
@@ -46,8 +46,12 @@
       <button class="primary">Send reply</button>
     </form>
   {% endif %}
-  {% if role == 'Student' and ticket.unread %}
-    <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('read', ticket.id) }}<button>Mark as read</button></form>
+  {% if role in ['Student', 'Professor'] and ticket.messages %}
+    <form data-mark-read data-unread="{{ unread_count(ticket, role) }}" method="post" action="{{ url_for('change_ticket') }}">
+      {{ fields('read', ticket.id) }}
+      <input type="hidden" name="through" value="{{ ticket.messages[-1].id }}">
+      {% if unread_count(ticket, role) %}<noscript><button>Mark as read</button></noscript>{% endif %}
+    </form>
   {% endif %}
   {% if role != 'Student' %}
     <div class="controls">
@@ -70,6 +74,14 @@
     <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('archive', ticket.id) }}
       <button name="value" value="{{ 'no' if hidden else 'yes' }}">{{ 'Restore ticket' if hidden else ('Delete from my list' if role == 'Student' else 'Delete from my inbox') }}</button>
     </form>
+    {% if hidden %}
+      <details class="archive-confirm"><summary>Delete from archive</summary>
+        <p>Remove this ticket from your archive? Other roles can still see the conversation.</p>
+        <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('delete_archive', ticket.id) }}
+          <button class="danger">Confirm deletion</button>
+        </form>
+      </details>
+    {% endif %}
   {% else %}
     <h3>Activity history</h3>
     <ul>{% for event in ticket.events|reverse %}<li>{{ event.text }}</li>{% endfor %}</ul>
@@ -87,7 +99,7 @@
         <button type="button" id="courses-toggle" aria-expanded="false" aria-controls="course-navigation"><span aria-hidden="true">▤</span>Courses</button>
       {% endif %}
       {% if role == 'Professor' %}
-        <a class="{{ 'current' if page == 'Concerns Inbox' }}" href="{{ url_for('index', role=role, course=course) }}"><span aria-hidden="true">▣</span>Concerns Inbox</a>
+        <a class="{{ 'current' if page == 'Concerns Inbox' }}" href="{{ url_for('index', role=role, course=course) }}"><span aria-hidden="true">▣</span>Concerns Inbox <span class="unread-count">{{ unread if unread else "" }}</span></a>
       {% elif role == 'Administrator' %}
         {% for icon, item in [('⌂','Overview'), ('▣','Ticket Queue'), ('◈','Recurring Issues')] %}
           <a class="{{ 'current' if page == item }}" href="{{ url_for('index', role=role, view=item) }}"><span aria-hidden="true">{{ icon }}</span>{{ item }}</a>
@@ -139,7 +151,7 @@
   {% endif %}
   {% if role == 'Student' %}
   <details class="chat" {{ 'open' if chat }}>
-    <summary>Concerns{% if unread %} · {{ unread }} unread{% endif %}</summary>
+    <summary>Concerns <span class="unread-count">{{ unread if unread else "" }}</span></summary>
     <div class="chat-body">
       <header class="chat-heading">
         <div><strong>{{ 'Conversation' if selected else 'My concerns' }}</strong><small>Course support</small></div>
@@ -195,7 +207,7 @@
     <label>Status<select name="status"><option value="">All statuses</option>{% for option in statuses %}<option {{ 'selected' if status == option }}>{{ option }}</option>{% endfor %}</select></label>
     <noscript><button>Apply filters</button></noscript>
   </form>
-  {% if role == 'Professor' %}<nav class="tabs" aria-label="Message type">{% for item in tabs %}<a class="{{ 'active' if item == tab }}" href="{{ url_for('index', role=role, course=course, tab=item) }}">{{ item }}</a>{% endfor %}</nav>{% endif %}
+  {% if role == 'Professor' %}<nav class="tabs" aria-label="Ticket categories">{% for item, label in tabs.items() %}<a class="{{ 'active' if item == tab }}" href="{{ url_for('index', role=role, course=course, tab=item) }}">{{ label }}</a>{% endfor %}</nav>{% endif %}
   {{ ticket_list() }}
   {% endif %}
   {% if selected %}<section class="detail">{{ thread(selected) }}</section>{% endif %}

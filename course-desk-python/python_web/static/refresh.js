@@ -12,13 +12,14 @@ async function refreshTickets() {
     if (!response.ok) return;
     const updated = new DOMParser().parseFromString(await response.text(), "text/html");
     if (url !== location.href || filterRequest) return;
-    for (const selector of ["#ticket-list", ".thread", ".analysis"]) {
+    for (const selector of ["#ticket-list", ".thread", ".analysis", ".thread-title", "[data-mark-read]", ".unread-count"]) {
       const current = document.querySelector(selector);
       const replacement = updated.querySelector(selector);
       if (current && replacement && current.innerHTML !== replacement.innerHTML) {
         current.replaceWith(replacement);
       }
     }
+    void markDisplayedMessagesRead();
   } catch {
     // The current inbox remains visible until the next check.
   } finally {
@@ -63,7 +64,7 @@ if (filters) {
       if (!response.ok) return;
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       if (controller.signal.aborted) return;
-      for (const selector of ["#ticket-list", ".tabs[aria-label='Message type']", "#professor-context"]) {
+      for (const selector of ["#ticket-list", ".tabs[aria-label='Ticket categories']", "#professor-context", ".unread-count"]) {
         const current = document.querySelector(selector);
         const updated = page.querySelector(selector);
         if (current && updated) current.replaceWith(updated);
@@ -100,3 +101,28 @@ document.querySelector("[data-cancel-compose]")?.addEventListener("click", event
   composer.open = false;
   composer.querySelector("summary").focus();
 });
+
+let markingRead = false;
+async function markDisplayedMessagesRead() {
+  const form = document.querySelector("[data-mark-read]");
+  if (!form || Number(form.dataset.unread) === 0 || markingRead || document.hidden) return;
+  const panel = form.closest("details.chat");
+  if (panel && !panel.open) return;
+  markingRead = true;
+  try {
+    const body = new FormData(form);
+    body.set("background", "1");
+    const result = await fetch(form.action, { method: "POST", body });
+    if (result.status === 204) {
+      form.dataset.unread = "0";
+      if (!loading) void refreshTickets();
+    }
+  } catch {
+    // Retry on the next inbox refresh.
+  } finally {
+    markingRead = false;
+  }
+}
+document.addEventListener("visibilitychange", markDisplayedMessagesRead);
+chat?.addEventListener("toggle", markDisplayedMessagesRead);
+void markDisplayedMessagesRead();

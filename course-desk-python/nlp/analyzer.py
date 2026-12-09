@@ -5,6 +5,10 @@ from pathlib import Path
 import re
 import sys
 
+from nlp.scoring import assess, config
+from nlp.datasets import load_categories
+from nlp.titles import ABSENCE, EXTENSION
+
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "Xenova/paraphrase-multilingual-MiniLM-L12-v2"
 URGENCY = re.compile(
@@ -52,41 +56,52 @@ def load_encoder():
 
 @lru_cache(maxsize=1)
 def load_references():
-    categories = read_data("categories.json")
+    categories = load_categories()
     encode = load_encoder()
     prototypes = {key: encode(category["examples"]) for key, category in categories.items()}
     return categories, prototypes, encode(read_data("urgency.json"))
 
 
-def classify_scores(categories, scores, urgency_score, text):
-    key = max(scores, key=scores.get)
+def winning_category(scores, text):
+    if "excuse" in scores and (EXTENSION.search(text) or ABSENCE.search(text)):
+        return "excuse"
+    return max(scores, key=scores.get)
+
+
+def classify_scores(categories, scores, urgency_score, text, distinct_reports=1):
+    key = winning_category(scores, text)
     category = categories[key]
-    classification = category["classification"]
-    urgent = bool(URGENCY.search(text)) or urgency_score >= 0.72
-    actionable = classification == "Student concern"
-    priority = ("High" if urgent else "Medium") if actionable else (
-        "Medium" if classification == "Ordinary question" else "Low"
-    )
     return {
-        "classification": classification,
+        "classification": category["classification"],
         "category": category["category"],
-        "priority": priority,
-        "summary": category["summary"] + (" The message also appears time-sensitive." if actionable and urgent else ""),
-        "reason": (
-            "The message describes a course concern with a time-sensitive cue." if actionable and urgent
-            else "The message asks for help with a course concern." if actionable
-            else "The message does not describe an urgent course concern."
-        ),
+        "categoryId": key,
+        "group": category["group"],
+        "summary": category["summary"],
+        **assess(key, category["classification"], text, urgency_score, distinct_reports),
         "model": "python-multilingual-embeddings",
         "semanticScore": round(scores[key], 4),
     }
 
 
-def analyze(text):
+def analyze(text, related_messages=(), student=None):
     categories, prototypes, urgency = load_references()
-    vector = load_encoder()([text])[0]
+    encode = load_encoder()
+    vector = encode([text])[0]
     scores = {key: float((samples @ vector).max()) for key, samples in prototypes.items()}
-    return classify_scores(categories, scores, float((urgency @ vector).max()), text)
+    key = winning_category(scores, text)
+    active = categories[key]["classification"] in ("Student concern", "Ordinary question")
+    related = [(name, message) for category, name, message in related_messages
+               if active and category == categories[key]["category"] and name != student]
+    matched = set()
+    settings = config()
+    for start in range(0, len(related), 32):
+        batch = related[start:start + 32]
+        similarities = encode([message for _, message in batch]) @ vector
+        matched.update(name for (name, _), score in zip(batch, similarities)
+                       if score >= settings["similarityThreshold"])
+        if len(matched) + 1 >= settings["frequencyCap"]:
+            break
+    return classify_scores(categories, scores, float((urgency @ vector).max()), text, 1 + len(matched))
 
 
 def serve():

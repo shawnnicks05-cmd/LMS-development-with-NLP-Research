@@ -1,0 +1,14 @@
+{
+  "extension": {"pattern": "Extension request for {subject}", "fallback": "Extension request"},
+  "absence": {"pattern": "Absence explanation for {subject}", "fallback": "Absence explanation"},
+  "late_submission": {"pattern": "Late submission for {subject}", "fallback": "Late submission explanation"},
+  "access": {"pattern": "Cannot access {subject}", "fallback": "Course access issue"},
+  "grade": {"pattern": "Grade inquiry for {subject}", "fallback": "Grade inquiry"},
+  "schedule": {"pattern": "Schedule inquiry for {subject}", "fallback": "Class schedule inquiry"},
+  "clarification": {"pattern": "Clarification on {subject}", "fallback": "Course content clarification"},
+  "coursework": {"pattern": "Coursework help with {subject}", "fallback": "Coursework concern"},
+  "generalConcern": {"pattern": "Help with {subject}", "fallback": "Request for course help"},
+  "greeting": {"fallback": "Greeting"},
+  "unrelated": {"fallback": "Unrelated message"},
+  "other": {"fallback": "General course message"}
+}

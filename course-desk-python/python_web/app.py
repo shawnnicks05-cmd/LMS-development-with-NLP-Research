@@ -12,10 +12,12 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from nlp.analyzer import analyze
+from nlp.datasets import TABS, ticket_group
+from nlp.titles import generate_title
 from python_web.storage import ROOT, Workspace
 from python_web.tickets import (
-    COURSES, PRIORITIES, ROLES, STATUSES, STUDENT, TABS,
-    apply_action, belongs, priority, student_text, ticket_tab,
+    ALL_TICKETS, ARCHIVED_TICKETS, COURSES, PRIORITIES, ROLES, STATUSES, STUDENT,
+    apply_action, belongs, priority, related_messages, student_text, unread_count,
 )
 
 
@@ -35,7 +37,12 @@ def create_app(workspace=None, analyzer=analyze):
     def context():
         role = request.values.get("role", "Student")
         course = request.values.get("course", "")
-        tab = request.values.get("tab", TABS[0])
+        tab = request.values.get("tab", ALL_TICKETS)
+        tab = {"Concerns": "concerns", "Questions": "inquiries", "Other messages": "unrelated",
+               "Archived tickets": ARCHIVED_TICKETS, "access": "access-issues",
+               "grade": "inquiries", "schedule": "inquiries", "coursework": "concerns",
+               "clarification": "concerns", "generalConcern": "concerns",
+               "greeting": "unrelated", "unrelated": "unrelated", "other": "unrelated"}.get(tab, tab)
         if role not in ROLES or (course and course not in COURSES) or tab not in TABS:
             abort(400)
         if role == "Professor" and not course:
@@ -53,14 +60,21 @@ def create_app(workspace=None, analyzer=analyze):
             return None
 
         try:
-            initial = recent_ticket(store.read()[1])
+            _, state = store.read()
+            initial = recent_ticket(state)
             if initial:
-                analysis = analyzer(student_text(initial))
+                analysis = analyzer(
+                    student_text(initial),
+                    related_messages=related_messages(state, initial["course"], ticket_id),
+                    student=STUDENT if belongs(initial) else initial["student"],
+                )
 
                 def update(state):
                     current = recent_ticket(state)
                     if current:
                         current["analysis"] = analysis
+                        if current.pop("titlePending", False) and current["messages"][0]["id"] == message_id:
+                            current["title"] = generate_title(current["messages"][0]["text"], analysis)
                         return True
                     return None
 
@@ -89,11 +103,26 @@ def create_app(workspace=None, analyzer=analyze):
         }
         metrics = {key: sum(check(ticket) for ticket in tickets) for key, check in checks.items()}
         if role == "Student":
-            visible = [ticket for ticket in tickets if belongs(ticket) and bool(ticket.get("archived")) == archived]
+            authorized = [ticket for ticket in tickets if belongs(ticket) and not ticket.get("studentDeleted")]
+            visible = [ticket for ticket in authorized if bool(ticket.get("archived")) == archived]
+            unread = sum(unread_count(ticket, role) for ticket in authorized if not ticket.get("archived"))
         elif role == "Professor":
-            visible = [ticket for ticket in tickets if ticket["course"] == course and ticket_tab(ticket) == tab]
+            authorized = [ticket for ticket in tickets
+                          if ticket["course"] == course and not ticket.get("professorDeleted")]
+            active = [ticket for ticket in authorized if not ticket.get("professorArchived")]
+            unread = sum(unread_count(ticket, role) for ticket in active)
+            if tab == ARCHIVED_TICKETS:
+                visible = [ticket for ticket in authorized if ticket.get("professorArchived")]
+            elif tab == "urgency":
+                visible = [ticket for ticket in active if priority(ticket) == "High"]
+            elif tab == ALL_TICKETS:
+                visible = active
+            else:
+                visible = [ticket for ticket in active if ticket_group(ticket["analysis"]) == tab]
         else:
+            authorized = tickets
             visible = [ticket for ticket in tickets if not course or ticket["course"] == course]
+            unread = 0
         if role == "Administrator" and metric in checks:
             visible = [ticket for ticket in visible if checks[metric](ticket)]
         status = request.args.get("status", "")
@@ -102,8 +131,9 @@ def create_app(workspace=None, analyzer=analyze):
                    and (not search or search in " ".join([ticket["title"], ticket["student"], ticket["analysis"]["category"]]).lower())]
         visible.sort(key=lambda ticket: ticket.get("updatedAt", ""), reverse=True)
         visible.sort(key=lambda ticket: (ticket["status"] == "Resolved",
-                                         PRIORITIES.index(priority(ticket)) if priority(ticket) in PRIORITIES else len(PRIORITIES)))
-        selected = next((ticket for ticket in visible if ticket["id"] == request.args.get("ticket")), None)
+                                         PRIORITIES.index(priority(ticket)) if priority(ticket) in PRIORITIES else len(PRIORITIES),
+                                         -ticket["analysis"].get("priorityScore", 0)))
+        selected = next((ticket for ticket in authorized if ticket["id"] == request.args.get("ticket")), None)
         groups = {}
         for ticket in tickets:
             if ticket["status"] != "Resolved" and ticket["analysis"]["classification"] == "Student concern":
@@ -116,7 +146,7 @@ def create_app(workspace=None, analyzer=analyze):
             view=view, metric=metric, metrics=metrics,
             search=search, chat=request.args.get("chat") == "1" or bool(selected),
             recurring={key: len(names) for key, names in groups.items() if len(names) > 1},
-            unread=sum(bool(ticket.get("unread")) for ticket in visible) if role == "Student" and not archived else 0,
+            unread=unread, unread_count=unread_count,
         )
 
     @app.post("/ticket")
@@ -128,12 +158,14 @@ def create_app(workspace=None, analyzer=analyze):
         selected_ticket_id = None
         try:
             result = store.change(lambda state: apply_action(state, role, course, request.form))
+            if kind == "read" and request.form.get("background") == "1":
+                return "", 204
             if result is None:
                 raise ValueError("No ticket change was made.")
             ticket_id, message_id = result
             if message_id:
                 worker.submit(refine, ticket_id, message_id)
-            if kind != "archive":
+            if kind not in ("archive", "delete_archive"):
                 selected_ticket_id = ticket_id
         except ValueError as error:
             flash(str(error))

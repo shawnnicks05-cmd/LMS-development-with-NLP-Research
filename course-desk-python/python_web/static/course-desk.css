@@ -101,3 +101,6 @@ dialog.course-navigation::backdrop { background: transparent; }
 .chat .ticket small { font-size: .78rem; }
 .chat .tags { flex-shrink: 0; justify-content: end; max-width: 6.5rem; }
 @media (max-width: 550px) { .chat .ticket { display: flex; } }
+
+.sidebar nav .unread-count, .chat .unread-count { font-size: .78rem; font-weight: 700; background: #eaf3fc; color: #164970; border-radius: 999px; padding: 1px 6px; min-width: 1.1rem; }
+.unread-count:empty { display: none; }

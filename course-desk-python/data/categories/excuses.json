@@ -1,0 +1,16 @@
+{
+  "excuse": {
+    "category": "Excuses",
+    "classification": "Student concern",
+    "summary": "The student explains an absence or late work, or requests an extension.",
+    "definition": "A request for an extension or an explanation for missing class or a deadline.",
+    "examples": [
+      "Could I have an extension to finish my assigned chapter?",
+      "I missed class and would like to explain my absence.",
+      "I could not finish my assigned work on time. May I submit it next week?",
+      "Pwede po ba magpa-extend ng deadline para sa chapter ko?",
+      "Hindi po ako nakapasok kahapon. Gusto ko pong ipaliwanag kung bakit.",
+      "Pasensya po sa late submission. Maaari po bang humingi ng dagdag na oras?"
+    ]
+  }
+}

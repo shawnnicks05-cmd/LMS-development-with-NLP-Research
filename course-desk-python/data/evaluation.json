@@ -1,0 +1,22 @@
+[
+  {
+    "id": "EVAL-001", "message": "I cannot open the defense guide and our defense is tomorrow.",
+    "category": "access-issues", "urgent": true, "priority": "High", "title": "Cannot access defense guide"
+  },
+  {
+    "id": "EVAL-002", "message": "I fell behind on Chapter 3. Could I get more time?",
+    "category": "excuses", "urgent": false, "priority": "Medium", "title": "Extension request for Chapter 3"
+  },
+  {
+    "id": "EVAL-003", "message": "What day does our class meet this week?",
+    "category": "inquiries", "urgent": false, "priority": "Medium", "title": "Class schedule inquiry"
+  },
+  {
+    "id": "EVAL-004", "message": "Good evening, sir.",
+    "category": "unrelated", "urgent": false, "priority": "Low", "title": "Greeting"
+  },
+  {
+    "id": "EVAL-005", "message": "I am confused about text normalization. Could you explain it?",
+    "category": "concerns", "urgent": false, "priority": "Medium", "title": "Clarification on text normalization"
+  }
+]

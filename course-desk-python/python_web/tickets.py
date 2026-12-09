@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 import re
 from uuid import uuid4
 
-from nlp.analyzer import URGENCY, classify_scores, read_data
+from nlp.analyzer import URGENCY, classify_scores
+from nlp.datasets import load_categories
+from nlp.titles import ABSENCE, EXTENSION, generate_title
+from nlp.scoring import normalize
 
 STUDENT = "Shawn Clyde Ares"
 COURSES = {
@@ -14,7 +17,8 @@ COURSES = {
 ROLES = ("Student", "Professor", "Administrator")
 STATUSES = ("Open", "In progress", "Waiting for student", "Resolved")
 PRIORITIES = ("High", "Medium", "Low")
-TABS = ("Concerns", "Questions", "Other messages", "Archived tickets")
+ALL_TICKETS = "all"
+ARCHIVED_TICKETS = "archived"
 CUES = {
     "access": r"\b(?:access|permission|locked|ma[- ]?open|can(?:not|'t) open)\b",
     "grade": r"\b(?:grade|score|mark|grado)\b",
@@ -38,32 +42,53 @@ def priority(ticket):
     return ticket.get("override") or ticket["analysis"]["priority"]
 
 
-def ticket_tab(ticket):
-    if ticket.get("professorArchived"):
-        return "Archived tickets"
-    classification = ticket["analysis"]["classification"]
-    if classification == "Ordinary question":
-        return "Questions"
-    if classification in ("Greeting", "Unrelated discussion", "Other message"):
-        return "Other messages"
-    return "Concerns"
+def related_messages(state, course, excluded_id=""):
+    return [
+        (ticket["analysis"]["category"], STUDENT if belongs(ticket) else ticket["student"], student_text(ticket))
+        for ticket in state["tickets"]
+        if ticket["course"] == course and ticket["id"] != excluded_id and ticket["status"] != "Resolved"
+    ]
 
 
 def student_text(ticket):
     return " ".join(message["text"] for message in ticket["messages"] if message["role"] == "Student")
 
 
-def fallback(text):
+def fallback(text, related=()):
     cleaned = text.lower().replace("’", "'")
     greeting = re.fullmatch(r"[\W]*(?:(?:hi|hello|hey|good\s?morning|good evening|sir|miss|ma'am|po|thanks)[\W]*)+", cleaned)
-    category = "greeting" if greeting else next(
+    category = "excuse" if EXTENSION.search(cleaned) or ABSENCE.search(cleaned) else "greeting" if greeting else next(
         (key for key, pattern in CUES.items() if re.search(pattern, cleaned)),
         "generalConcern" if URGENCY.search(cleaned) else "other",
     )
-    result = classify_scores(read_data("categories.json"), {category: 0}, 0, cleaned)
+    categories = load_categories()
+    matching_students = {name for label, name, message in related
+                         if name != STUDENT and label == categories[category]["category"]
+                         and normalize(message) == normalize(text)}
+    result = classify_scores(categories, {category: 0}, 0, cleaned, 1 + len(matching_students))
     result.pop("model")
     result.pop("semanticScore")
     return result
+
+
+def read_positions(ticket):
+    if "readPositions" in ticket:
+        return ticket["readPositions"]
+    messages = ticket["messages"]
+    end = len(messages)
+    latest_reply = next((index for index in range(end - 1, -1, -1)
+                         if messages[index]["role"] == "Professor"), None)
+    return {
+        "Student": latest_reply if ticket.get("unread") and latest_reply is not None else end,
+        "Professor": end,
+    }
+
+
+def unread_count(ticket, role):
+    if role not in ("Student", "Professor"):
+        return 0
+    start = read_positions(ticket).get(role, 0)
+    return sum(message["role"] != role for message in ticket["messages"][start:])
 
 
 def add_event(ticket, label, at):
@@ -84,15 +109,12 @@ def apply_action(state, role, course, form):
     if kind == "create" and role == "Student" and course in COURSES:
         text = message_text(form)
         identifier = "CD-" + str(uuid4())
-        analysis = fallback(text)
-        subject = " ".join(text.split())
-        title = analysis["category"] if analysis["classification"] == "Greeting" else (
-            subject[:63].rstrip() + "…" if len(subject) > 64 else subject.rstrip(".!?")
-        )
+        analysis = fallback(text, related_messages(state, course))
         ticket = {
-            "id": identifier, "title": title or analysis["category"], "course": course,
+            "id": identifier, "title": generate_title(text, analysis), "course": course,
             "student": STUDENT, "status": "Open", "assignee": COURSES[course]["professor"],
             "override": "", "archived": False, "professorArchived": False, "unread": False,
+            "readPositions": {"Student": 1, "Professor": 0}, "titlePending": True,
             "analysis": analysis, "messages": [{"id": identifier, "role": role, "text": text, "at": at}],
         }
         add_event(ticket, "Ticket opened", at)
@@ -104,6 +126,9 @@ def apply_action(state, role, course, form):
     if not ticket or (role == "Student" and not belongs(ticket)) or (role == "Professor" and ticket["course"] != course):
         raise ValueError("This ticket is unavailable in this view.")
 
+    if role in ("Student", "Professor") and ticket.get("studentDeleted" if role == "Student" else "professorDeleted"):
+        raise ValueError("This ticket has been removed from your archive.")
+
     value = form.get("value", "")
     identifier = ticket["id"]
     if kind == "reply" and role != "Administrator" and ticket["status"] != "Resolved":
@@ -111,10 +136,12 @@ def apply_action(state, role, course, form):
         if hidden:
             raise ValueError("Restore the ticket before replying.")
         message_id = str(uuid4())
+        positions = ticket.setdefault("readPositions", read_positions(ticket))
         ticket["messages"].append({"id": message_id, "role": role, "text": message_text(form), "at": at})
-        ticket["unread"] = role == "Professor"
+        positions[role] = len(ticket["messages"])
+        ticket["unread"] = bool(unread_count(ticket, "Student"))
         if role == "Student":
-            ticket["analysis"] = fallback(student_text(ticket))
+            ticket["analysis"] = fallback(student_text(ticket), related_messages(state, ticket["course"], identifier))
             if ticket["status"] == "Waiting for student":
                 ticket["status"] = "In progress"
         add_event(ticket, f"{role} replied", at)
@@ -124,8 +151,22 @@ def apply_action(state, role, course, form):
         ticket[field] = value == "yes"
         if role == "Professor":
             add_event(ticket, "Removed from professor inbox" if value == "yes" else "Restored to professor inbox", at)
-    elif kind == "read" and role == "Student":
-        ticket["unread"] = False
+    elif kind == "delete_archive" and role in ("Student", "Professor"):
+        archive_field = "archived" if role == "Student" else "professorArchived"
+        if not ticket.get(archive_field):
+            raise ValueError("Archive the ticket before deleting it from your archive.")
+        ticket["studentDeleted" if role == "Student" else "professorDeleted"] = True
+        add_event(ticket, f"Removed from {role.lower()} archive", at)
+    elif kind == "read" and role in ("Student", "Professor"):
+        position = next((index for index, message in enumerate(ticket["messages"], 1)
+                         if message["id"] == form.get("through")), None)
+        if position is None:
+            raise ValueError("The message to mark as read was not found.")
+        positions = ticket.setdefault("readPositions", read_positions(ticket))
+        if position <= positions.get(role, 0):
+            return None
+        positions[role] = position
+        ticket["unread"] = bool(unread_count(ticket, "Student"))
     elif kind == "status" and role != "Student" and value in STATUSES:
         ticket["status"] = value
         add_event(ticket, "Status changed to " + value, at)

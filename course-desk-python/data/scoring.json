@@ -1,0 +1,71 @@
+{
+  "weights": {
+    "urgency": 0.35,
+    "severity": 0.3,
+    "academicImportance": 0.2,
+    "negativeSentiment": 0.1,
+    "frequency": 0.05
+  },
+  "thresholds": {
+    "high": 0.7,
+    "medium": 0.4
+  },
+  "similarityThreshold": 0.85,
+  "frequencyCap": 10,
+  "profiles": {
+    "access": {
+      "urgency": 0.55,
+      "severity": 0.6,
+      "academicImportance": 0.8
+    },
+    "grade": {
+      "urgency": 0.5,
+      "severity": 0.6,
+      "academicImportance": 0.8
+    },
+    "schedule": {
+      "urgency": 0.5,
+      "severity": 0.4,
+      "academicImportance": 0.6
+    },
+    "coursework": {
+      "urgency": 0.5,
+      "severity": 0.6,
+      "academicImportance": 0.8
+    },
+    "clarification": {
+      "urgency": 0.5,
+      "severity": 0.5,
+      "academicImportance": 0.75
+    },
+    "generalConcern": {
+      "urgency": 0.5,
+      "severity": 0.5,
+      "academicImportance": 0.75
+    },
+    "excuse": {
+      "urgency": 0.5,
+      "severity": 0.6,
+      "academicImportance": 0.8
+    }
+  },
+  "sentimentLexicon": {
+    "cannot access": -0.8,
+    "cannot open": -0.8,
+    "can't open": -0.8,
+    "can't access": -0.8,
+    "permission denied": -0.8,
+    "frustrated": -0.7,
+    "upset": -0.7,
+    "worried": -0.6,
+    "confused": -0.5,
+    "confusing": -0.5,
+    "unable": -0.5,
+    "hindi ko maintindihan": -0.5,
+    "nahihirapan": -0.5,
+    "thanks": 0.5,
+    "thank you": 0.5,
+    "works now": 0.7,
+    "resolved": 0.7
+  }
+}
