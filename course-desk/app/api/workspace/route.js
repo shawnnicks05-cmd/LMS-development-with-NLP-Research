@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { cookies } from 'next/headers';
 import { applyAction, refreshWorkspace } from '../../../lib/workspace.mjs';
 
-const cookieName = 'coursedesk_workspace';
+const defaultWorkspaceId = '1d174396-0dbd-4739-9db7-f3adf325f054';
 const headers = { 'Cache-Control': 'no-store' };
-const idFormat = /^[a-f0-9-]{36}$/;
+const idFormat = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const sharedWorkspaceId = process.env.SUPABASE_WORKSPACE_ID?.trim() || defaultWorkspaceId;
 const serviceUrl = process.env.SUPABASE_URL;
 const secret = process.env.SUPABASE_SECRET_KEY;
 
@@ -25,13 +25,9 @@ async function database(query, options = {}) {
   return body ? JSON.parse(body) : null;
 }
 
-async function session() {
-  const jar = await cookies();
-  const existing = jar.get(cookieName)?.value;
-  if (existing && idFormat.test(existing)) return existing;
-  const id = randomUUID();
-  jar.set(cookieName, id, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' && process.env.ALLOW_HTTP_DEMO !== '1', path: '/', maxAge: 60 * 60 * 24 * 30 });
-  return id;
+function workspaceId() {
+  if (!idFormat.test(sharedWorkspaceId)) throw new Error('SUPABASE_WORKSPACE_ID must be a UUID.');
+  return sharedWorkspaceId.toLowerCase();
 }
 
 async function load(id) {
@@ -48,11 +44,45 @@ async function load(id) {
   return created;
 }
 
-export async function GET() {
+async function save(id, revision, state) {
+  const result = await database('?id=eq.' + id + '&revision=eq.' + revision + '&select=revision', {
+    method: 'PATCH',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ snapshot: state, revision: revision + 1 }),
+  });
+  return result[0]?.revision;
+}
+
+async function importLegacyWorkspace(id, legacyId) {
+  const [legacy] = await database('?id=eq.' + legacyId + '&select=snapshot');
+  const oldTickets = legacy?.snapshot.tickets ?? [];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const shared = await load(id);
+    const existing = new Set(shared.snapshot.tickets.map(ticket => ticket.id));
+    const missing = oldTickets.filter(ticket => !existing.has(ticket.id));
+    if (!missing.length) return shared;
+    const snapshot = { ...shared.snapshot, tickets: [...shared.snapshot.tickets, ...missing] };
+    const revision = await save(id, shared.revision, snapshot);
+    if (revision !== undefined) return { revision, snapshot };
+  }
+  throw new Error('Could not import the previous workspace after concurrent updates.');
+}
+
+export async function GET(request) {
   if (!serviceUrl || !secret) return Response.json({ mode: 'browser' }, { headers });
   try {
-    const workspace = await load(await session());
-    return Response.json({ mode: 'supabase', state: refreshWorkspace(workspace.snapshot) }, { headers });
+    const id = workspaceId();
+    const legacyId = request.cookies.get('coursedesk_workspace')?.value.toLowerCase();
+    const migrate = legacyId && legacyId !== id && idFormat.test(legacyId);
+    const workspace = migrate ? await importLegacyWorkspace(id, legacyId) : await load(id);
+    const response = Response.json({
+      mode: 'supabase',
+      workspaceScope: 'shared',
+      revision: workspace.revision,
+      state: refreshWorkspace(workspace.snapshot),
+    }, { headers });
+    if (migrate) response.headers.append('Set-Cookie', 'coursedesk_workspace=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+    return response;
   } catch (error) {
     console.error(error.message);
     return Response.json({ error: 'The shared database could not be reached. Check the Supabase configuration.' }, { status: 503, headers });
@@ -67,22 +97,19 @@ export async function POST(request) {
   try {
     const action = await request.json();
     if (!action || typeof action !== 'object') return Response.json({ error: 'Invalid action.' }, { status: 400, headers });
-    const workspaceId = await session();
+    const id = workspaceId();
     const context = { id: 'CD-' + randomUUID(), at: new Date().toISOString() };
     for (let attempt = 0; attempt < 4; attempt++) {
-      const { revision, snapshot } = await load(workspaceId);
+      const { revision, snapshot } = await load(id);
       let state;
       try {
         state = applyAction(snapshot, action, context);
       } catch (error) {
         return Response.json({ error: error.message }, { status: 400, headers });
       }
-      const result = await database('?id=eq.' + workspaceId + '&revision=eq.' + revision + '&select=revision', {
-        method: 'PATCH',
-        headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ snapshot: state, revision: revision + 1 }),
-      });
-      if (result.length) return Response.json({ state }, { headers });
+      if (state === snapshot) return Response.json({ state, revision }, { headers });
+      const savedRevision = await save(id, revision, state);
+      if (savedRevision !== undefined) return Response.json({ state, revision: savedRevision }, { headers });
     }
     return Response.json({ error: 'The ticket changed during this update. Try again.' }, { status: 409, headers });
   } catch (error) {

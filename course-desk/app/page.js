@@ -109,10 +109,14 @@ export default function Home() {
   const [professorArchived, setProfessorArchived] = useState(false);
   const [archived, setArchived] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmDeleteArchived, setConfirmDeleteArchived] = useState(false);
+  const [confirmDeleteProfessor, setConfirmDeleteProfessor] = useState(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [draft, setDraft] = useState({ course: "", body: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  const revision = useRef(-1);
   const launcher = useRef(null);
   const closePanel = useRef(null);
   const { tickets } = workspace;
@@ -123,6 +127,7 @@ export default function Home() {
   );
   const selectedCourse = courseFor(course);
   const mine = tickets.filter(isDemoStudent);
+  const archivedMine = mine.filter((item) => item.archived);
   const unread = mine.filter((item) => item.unread && !item.archived).length;
 
   useEffect(() => {
@@ -138,8 +143,8 @@ export default function Home() {
           if (!response.ok) throw new Error(data.error);
           if (data.mode === "supabase") {
             if (live) {
+              revision.current = data.revision;
               setWorkspace(data.state);
-             
               setMode("supabase");
             }
             return;
@@ -164,12 +169,47 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (mode !== "supabase") return;
+    let pending;
+    async function refresh() {
+      if (document.hidden || saving.current || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      try {
+        const response = await fetch("/api/workspace", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!controller.signal.aborted && !saving.current && data.revision > revision.current) {
+          revision.current = data.revision;
+          setWorkspace(data.state);
+        }
+      } catch {
+        // Keep the current inbox and retry on the next refresh.
+      } finally {
+        pending = undefined;
+      }
+    }
+    const interval = window.setInterval(refresh, 4000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+      pending?.abort();
+    };
+  }, [mode]);
+
+  useEffect(() => {
     if (!panel) return;
     closePanel.current?.focus();
     const onKey = (event) => {
       if (event.key === "Escape") {
         setPanel("");
         setConfirmArchive(false);
+        setConfirmDeleteArchived(false);
+        setConfirmDeleteAll(false);
         launcher.current?.focus();
       }
     };
@@ -202,6 +242,49 @@ export default function Home() {
     }
   }
 
+  async function saveCommand(command) {
+    if (mode === "supabase") {
+      const response = await fetch("/api/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      if (data.revision >= revision.current) {
+        revision.current = data.revision;
+        setWorkspace(data.state);
+      }
+      return data.state;
+    }
+
+    const current = JSON.parse(localStorage.getItem(storageKey) || "null") || workspace;
+    const state = applyAction(current, command, {
+      id: "CD-" + crypto.randomUUID(),
+      at: new Date().toISOString(),
+    });
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    setWorkspace(state);
+    return state;
+  }
+
+  async function refineAnalysis(ticket) {
+    const studentMessage = ticket.messages.findLast((message) => message.role === "Student");
+    if (!studentMessage) return;
+    try {
+      const analysis = await analyzeSemantically(ticket.messages);
+      await saveCommand({
+        kind: "refineAnalysis",
+        role: "Student",
+        ticketId: ticket.id,
+        messageId: studentMessage.id,
+        analysis,
+      });
+    } catch {
+      // The ticket has already been saved with the fallback analysis.
+    }
+  }
+
   async function action(kind, ticketId, value, details = {}) {
     if (saving.current || !["supabase", "browser"].includes(mode)) return false;
     saving.current = true;
@@ -216,41 +299,13 @@ export default function Home() {
         professorCourse,
         ...details,
       };
-      const current =
-        mode === "browser"
-          ? JSON.parse(localStorage.getItem(storageKey) || "null") || workspace
-          : workspace;
-      if (kind === "create" && role === "Student") {
-        command.analysis = await analyzeSemantically([
-          { role: "Student", text: details.body },
-        ]).catch(() => undefined);
-      } else if (kind === "reply" && role === "Student") {
-        const existing = current.tickets.find((item) => item.id === ticketId);
-        if (existing) {
-          command.analysis = await analyzeSemantically([
-            ...existing.messages,
-            { role: "Student", text: value },
-          ]).catch(() => undefined);
-        }
+      const state = await saveCommand(command);
+      if (role === "Student" && (kind === "create" || kind === "reply")) {
+        const savedTicket = kind === "create"
+          ? state.tickets[0]
+          : state.tickets.find((item) => item.id === ticketId);
+        if (savedTicket) void refineAnalysis(savedTicket);
       }
-      let state;
-      if (mode === "supabase") {
-        const response = await fetch("/api/workspace", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        state = data.state;
-      } else {
-        state = applyAction(current, command, {
-          id: "CD-" + crypto.randomUUID(),
-          at: new Date().toISOString(),
-        });
-        localStorage.setItem(storageKey, JSON.stringify(state));
-      }
-      setWorkspace(state);
       return state;
     } catch (failure) {
       setError(failure.message || "The update could not be saved.");
@@ -282,6 +337,9 @@ export default function Home() {
     setTab("Concerns");
     setProfessorArchived(false);
     setConfirmArchive(false);
+    setConfirmDeleteArchived(false);
+    setConfirmDeleteProfessor(false);
+    setConfirmDeleteAll(false);
     if (mode !== "error") setError("");
   }
 
@@ -301,6 +359,9 @@ export default function Home() {
   function openTicket(item) {
     setActive(item.id);
     setConfirmArchive(false);
+    setConfirmDeleteArchived(false);
+    setConfirmDeleteProfessor(false);
+    setConfirmDeleteAll(false);
     if (role === "Student") {
       setPanel("thread");
       if (item.unread) void action("read", item.id);
@@ -376,6 +437,9 @@ export default function Home() {
     ),
   );
   const groups = recurringIssues(tickets);
+  const professorArchivedTickets = tickets.filter(
+    (item) => item.course === professorCourse && item.professorArchived,
+  );
   const studentPage = page === "Dashboard" || page === "Courses";
 
   function ticketList(items) {
@@ -690,6 +754,7 @@ export default function Home() {
                         navigate("Concerns Inbox");
                         setTab("Concerns");
                         setProfessorArchived(false);
+                        setConfirmDeleteAll(false);
                       }}
                     >
                       {courses.map((item) => (
@@ -711,6 +776,7 @@ export default function Home() {
                         setProfessorArchived(false);
                         setTab(item);
                         setActive("");
+                        setConfirmDeleteAll(false);
                       }}
                     >
                       {item}
@@ -721,6 +787,7 @@ export default function Home() {
                     onClick={() => {
                       setProfessorArchived(true);
                       setActive("");
+                      setConfirmDeleteAll(false);
                     }}
                   >
                     Archived tickets
@@ -772,6 +839,54 @@ export default function Home() {
                     {metric} · Clear filter
                   </button>
                 )}
+                {role === "Professor" &&
+                  professorArchived &&
+                  professorArchivedTickets.length > 0 && (
+                    <div className="archive-confirm">
+                      {confirmDeleteAll ? (
+                        <>
+                          <p>
+                            Permanently delete all{" "}
+                            {professorArchivedTickets.length} archived tickets
+                            for {professorSubject.title}? This cannot be undone,
+                            and the student and administrator will lose access.
+                          </p>
+                          <div className="panel-actions">
+                            <button
+                              className="danger"
+                              disabled={busy}
+                              onClick={async () => {
+                                if (
+                                  await action(
+                                    "deleteAllProfessorArchived",
+                                    "",
+                                    undefined,
+                                  )
+                                )
+                                  setConfirmDeleteAll(false);
+                              }}
+                            >
+                              Delete all permanently
+                            </button>
+                            <button
+                              className="text-button"
+                              onClick={() => setConfirmDeleteAll(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteAll(true)}
+                        >
+                          Delete all archived
+                        </button>
+                      )}
+                    </div>
+                  )}
                 {ticketList(filtered)}
               </section>
             </>
@@ -815,6 +930,8 @@ export default function Home() {
             onClick={() => {
               setPanel(panel ? "" : "list");
               setConfirmArchive(false);
+              setConfirmDeleteArchived(false);
+              setConfirmDeleteAll(false);
             }}
           >
             <span aria-hidden="true">▱</span> Concerns{" "}
@@ -849,6 +966,8 @@ export default function Home() {
                   onClick={() => {
                     setPanel("");
                     setConfirmArchive(false);
+                    setConfirmDeleteArchived(false);
+                    setConfirmDeleteAll(false);
                     launcher.current?.focus();
                   }}
                 >
@@ -869,11 +988,59 @@ export default function Home() {
                       </button>
                       <button
                         className="text-button"
-                        onClick={() => setArchived(!archived)}
+                        onClick={() => {
+                          setArchived(!archived);
+                          setConfirmDeleteAll(false);
+                        }}
                       >
                         {archived ? "Active tickets" : "Archived tickets"}
                       </button>
                     </div>
+                    {archived && archivedMine.length > 0 && (
+                      <div className="archive-confirm">
+                        {confirmDeleteAll ? (
+                          <>
+                            <p>
+                              Permanently delete all {archivedMine.length}{" "}
+                              archived concerns? This cannot be undone, and
+                              staff will no longer see these tickets.
+                            </p>
+                            <div className="panel-actions">
+                              <button
+                                className="danger"
+                                disabled={busy}
+                                onClick={async () => {
+                                  if (
+                                    await action(
+                                      "deleteAllArchived",
+                                      "",
+                                      undefined,
+                                    )
+                                  )
+                                    setConfirmDeleteAll(false);
+                                }}
+                              >
+                                Delete all permanently
+                              </button>
+                              <button
+                                className="text-button"
+                                onClick={() => setConfirmDeleteAll(false)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteAll(true)}
+                          >
+                            Delete all archived
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {mine.filter((item) => item.archived === archived)
                       .length === 0 && (
                       <p className="empty">
@@ -935,12 +1102,6 @@ export default function Home() {
                         placeholder="Describe what happened."
                       />
                     </label>
-                    {serverClassifier && (
-                      <small>
-                        Student messages are sent to the configured model for
-                        categorization.
-                      </small>
-                    )}
                     <div className="panel-actions">
                       <button
                         className="primary"
@@ -948,7 +1109,7 @@ export default function Home() {
                           busy || mode === "loading" || mode === "error"
                         }
                       >
-                        {busy ? "Analyzing…" : "Submit concern"}
+                        {busy ? "Sending…" : "Submit concern"}
                       </button>
                       <button
                         type="button"
@@ -971,6 +1132,7 @@ export default function Home() {
                         onClick={() => {
                           setPanel("list");
                           setConfirmArchive(false);
+                          setConfirmDeleteArchived(false);
                         }}
                       >
                         My concerns
@@ -984,7 +1146,40 @@ export default function Home() {
                       action={action}
                       busy={busy}
                     />
-                    {confirmArchive ? (
+                    {confirmDeleteArchived ? (
+                      <div className="archive-confirm">
+                        <p>
+                          Permanently delete this archived concern? Staff will
+                          no longer see it, and this cannot be undone.
+                        </p>
+                        <div className="panel-actions">
+                          <button
+                            className="danger"
+                            disabled={busy}
+                            onClick={async () => {
+                              if (
+                                await action(
+                                  "deleteArchived",
+                                  ticket.id,
+                                  undefined,
+                                )
+                              ) {
+                                setPanel("list");
+                                setConfirmDeleteArchived(false);
+                              }
+                            }}
+                          >
+                            Delete permanently
+                          </button>
+                          <button
+                            className="text-button"
+                            onClick={() => setConfirmDeleteArchived(false)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : confirmArchive ? (
                       <div className="archive-confirm">
                         <p>
                           Delete this ticket from your active list? Staff can
@@ -1013,21 +1208,34 @@ export default function Home() {
                         </div>
                       </div>
                     ) : (
-                      <button
-                        className="text-button"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (!ticket.archived) setConfirmArchive(true);
-                          else if (await action("archive", ticket.id, false)) {
-                            setArchived(false);
-                            setPanel("list");
-                          }
-                        }}
-                      >
-                        {ticket.archived
-                          ? "Restore ticket"
-                          : "Delete from my list"}
-                      </button>
+                      <div className="panel-actions">
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!ticket.archived) setConfirmArchive(true);
+                            else if (
+                              await action("archive", ticket.id, false)
+                            ) {
+                              setArchived(false);
+                              setPanel("list");
+                            }
+                          }}
+                        >
+                          {ticket.archived
+                            ? "Restore ticket"
+                            : "Delete from my list"}
+                        </button>
+                        {ticket.archived && (
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteArchived(true)}
+                          >
+                            Delete permanently
+                          </button>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
@@ -1146,7 +1354,41 @@ export default function Home() {
               />
               {role === "Professor" && (
                 <div className="staff-archive">
-                  {confirmArchive ? (
+                  {confirmDeleteProfessor ? (
+                    <div className="archive-confirm">
+                      <p>
+                        Permanently delete this ticket from the shared
+                        workspace? The student and administrator will also lose
+                        access, and this cannot be undone.
+                      </p>
+                      <div className="panel-actions">
+                        <button
+                          className="danger"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await action(
+                                "deleteProfessorArchived",
+                                ticket.id,
+                                undefined,
+                              )
+                            ) {
+                              setActive("");
+                              setConfirmDeleteProfessor(false);
+                            }
+                          }}
+                        >
+                          Delete permanently
+                        </button>
+                        <button
+                          className="text-button"
+                          onClick={() => setConfirmDeleteProfessor(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : confirmArchive ? (
                     <div className="archive-confirm">
                       <p>
                         Remove this ticket from your inbox? The student and
@@ -1176,21 +1418,33 @@ export default function Home() {
                       </div>
                     </div>
                   ) : (
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={async () => {
-                        if (!ticket.professorArchived) setConfirmArchive(true);
-                        else if (
-                          await action("professorArchive", ticket.id, false)
-                        )
-                          setActive("");
-                      }}
-                    >
-                      {ticket.professorArchived
-                        ? "Restore ticket"
-                        : "Delete from my inbox"}
-                    </button>
+                    <div className="panel-actions">
+                      <button
+                        className="text-button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (!ticket.professorArchived)
+                            setConfirmArchive(true);
+                          else if (
+                            await action("professorArchive", ticket.id, false)
+                          )
+                            setActive("");
+                        }}
+                      >
+                        {ticket.professorArchived
+                          ? "Restore ticket"
+                          : "Delete from my inbox"}
+                      </button>
+                      {ticket.professorArchived && (
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteProfessor(true)}
+                        >
+                          Delete permanently
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

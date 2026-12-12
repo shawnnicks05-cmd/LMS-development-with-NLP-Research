@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CourseDesk LMS</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='workspace.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='course-desk.css') }}">
+  <script src="{{ url_for('static', filename='refresh.js') }}" defer></script>
+</head>
+<body>
+{% macro fields(action, ticket='') %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="role" value="{{ role }}">
+  <input type="hidden" name="course" value="{{ course }}">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <input type="hidden" name="ticket" value="{{ ticket }}">
+  {% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+{% endmacro %}
+{% macro ticket_list() %}
+<section id="ticket-list" aria-label="Tickets">
+  {% for ticket in visible %}
+    <a class="ticket" href="{{ url_for('index', role=role, course=course, tab=tab, archived='1' if archived else '', chat='1' if role=='Student' else '', status=status, q=search, view=view, metric=metric, ticket=ticket.id) }}">
+      <span><strong>{{ ticket.title }}</strong><small>{{ courses[ticket.course].code if ticket.course in courses else ticket.course }} · {{ ticket.student }}{% set count = unread_count(ticket, role) %}{% if count %} · {{ count }} unread{% endif %}</small></span>
+      <span class="tags"><span class="badge {{ priority(ticket)|lower }}">{{ priority(ticket) }}</span><span class="badge">{{ ticket.status }}</span></span>
+    </a>
+  {% else %}<p class="muted empty">No tickets in this view.</p>{% endfor %}
+</section>
+{% endmacro %}
+{% macro thread(ticket) %}
+  <h2 class="thread-title">{{ ticket.title }}</h2>
+  <p class="muted">{{ ticket.student }} · {{ ticket.assignee or 'Unassigned' }} · {{ ticket.status }}</p>
+  {% if role != 'Student' %}
+    <div class="analysis"><span class="badge {{ priority(ticket)|lower }}">{{ priority(ticket) }}</span> <strong>{{ ticket.analysis.category }}</strong>
+      <p>{{ ticket.analysis.summary }}</p><small>{{ ticket.analysis.classification }} · {{ ticket.analysis.reason }}</small>
+    </div>
+  {% endif %}
+  <div class="thread" aria-label="Conversation">
+    {% for message in ticket.messages %}
+      <article><small>{{ ticket.student if message.role == 'Student' else courses[ticket.course].professor }}</small><p>{{ message.text }}</p></article>
+    {% endfor %}
+  </div>
+  {% if role != 'Administrator' and ticket.status != 'Resolved' and not (ticket.archived if role == 'Student' else ticket.professorArchived) %}
+    <form action="{{ url_for('change_ticket') }}" method="post" class="stack">{{ fields('reply', ticket.id) }}
+      <label>Reply<textarea name="message" required maxlength="2000"></textarea></label>
+      <button class="primary">Send reply</button>
+    </form>
+  {% endif %}
+  {% if role in ['Student', 'Professor'] and ticket.messages %}
+    <form data-mark-read data-unread="{{ unread_count(ticket, role) }}" method="post" action="{{ url_for('change_ticket') }}">
+      {{ fields('read', ticket.id) }}
+      <input type="hidden" name="through" value="{{ ticket.messages[-1].id }}">
+      {% if unread_count(ticket, role) %}<noscript><button>Mark as read</button></noscript>{% endif %}
+    </form>
+  {% endif %}
+  {% if role != 'Student' %}
+    <div class="controls">
+      <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('status', ticket.id) }}
+        <label>Status<select name="value">{% for option in statuses %}<option {{ 'selected' if ticket.status == option }}>{{ option }}</option>{% endfor %}</select></label><button>Update status</button>
+      </form>
+      {% if role == 'Professor' %}
+        <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('priority', ticket.id) }}
+          <label>Priority<select name="value"><option value="">Use suggestion</option>{% for option in priorities %}<option {{ 'selected' if ticket.override == option }}>{{ option }}</option>{% endfor %}</select></label><button>Update priority</button>
+        </form>
+      {% else %}
+        <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('assign', ticket.id) }}
+          <label>Assignee<select name="value"><option value="">Unassigned</option>{% for person in [courses[ticket.course].professor, 'LMS support'] %}<option {{ 'selected' if ticket.assignee == person }}>{{ person }}</option>{% endfor %}</select></label><button>Assign</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if role != 'Administrator' %}
+    {% set hidden = ticket.archived if role == 'Student' else ticket.professorArchived %}
+    <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('archive', ticket.id) }}
+      <button name="value" value="{{ 'no' if hidden else 'yes' }}">{{ 'Restore ticket' if hidden else ('Delete from my list' if role == 'Student' else 'Delete from my inbox') }}</button>
+    </form>
+    {% if hidden %}
+      <details class="archive-confirm"><summary>Delete from archive</summary>
+        <p>Remove this ticket from your archive? Other roles can still see the conversation.</p>
+        <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('delete_archive', ticket.id) }}
+          <button class="danger">Confirm deletion</button>
+        </form>
+      </details>
+    {% endif %}
+  {% else %}
+    <h3>Activity history</h3>
+    <ul>{% for event in ticket.events|reverse %}<li>{{ event.text }}</li>{% endfor %}</ul>
+    <details class="archive-confirm">
+      <summary>Delete ticket</summary>
+      <p>Permanently delete this ticket and all of its conversation and activity history?</p>
+      <form method="post" action="{{ url_for('change_ticket') }}">{{ fields('delete', ticket.id) }}
+        <button class="danger">Confirm permanent deletion</button>
+      </form>
+    </details>
+  {% endif %}
+{% endmacro %}
+{% set page = view if role == 'Administrator' else ('Courses' if view == 'Courses' else ('Concerns Inbox' if role == 'Professor' else ('Course Home' if course else 'Dashboard'))) %}
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">C</span><span>CourseDesk<small>Academic workspace</small></span></div>
+    <nav aria-label="{{ role }} navigation">
+      {% if role == 'Student' %}
+        <a class="{{ 'current' if page == 'Dashboard' }}" href="{{ url_for('index') }}"><span aria-hidden="true">⌂</span>Dashboard</a>
+      {% endif %}
+      {% if role != 'Administrator' %}
+        <button type="button" id="courses-toggle" aria-expanded="false" aria-controls="course-navigation"><span aria-hidden="true">▤</span>Courses</button>
+      {% endif %}
+      {% if role == 'Professor' %}
+        <a class="{{ 'current' if page == 'Concerns Inbox' }}" href="{{ url_for('index', role=role, course=course) }}"><span aria-hidden="true">▣</span>Concerns Inbox <span class="unread-count">{{ unread if unread else "" }}</span></a>
+      {% elif role == 'Administrator' %}
+        {% for icon, item in [('⌂','Overview'), ('▣','Ticket Queue'), ('◈','Recurring Issues')] %}
+          <a class="{{ 'current' if page == item }}" href="{{ url_for('index', role=role, view=item) }}"><span aria-hidden="true">{{ icon }}</span>{{ item }}</a>
+        {% endfor %}
+      {% endif %}
+    </nav>
+    <div class="sidebar-footer"><span class="avatar">{{ 'SA' if role == 'Student' else 'CP' if role == 'Professor' else 'AD' }}</span><span>{{ role }}<small>Demo workspace</small></span></div>
+  </aside>
+  {% if role != 'Administrator' %}
+    <dialog id="course-navigation" class="course-navigation" aria-labelledby="courses-label">
+      <header><h2 id="courses-label">Courses</h2><form method="dialog"><button class="icon-button" aria-label="Close course navigation">×</button></form></header>
+      <a class="course-nav-all" href="{{ url_for('index', role=role, course=course if role == 'Professor' else '', view='Courses') }}">Browse all courses</a>
+      <ul>{% for id, item in courses.items() if role == 'Student' or id == course %}
+        <li><a href="{{ url_for('index', role=role, course=id) }}"><strong>{{ item.title }}</strong><small>{{ item.code }} · First semester</small></a></li>
+      {% endfor %}</ul>
+    </dialog>
+  {% endif %}
+  <div class="app-main">
+    <header class="topbar">
+      <span>Learning workspace <span class="crumb">/</span> {{ page }}</span>
+      <form method="get" id="role-switch"><label>Demo view <select name="role">{% for item in roles %}<option {{ 'selected' if role == item }}>{{ item }}</option>{% endfor %}</select></label><noscript><button>Switch</button></noscript></form>
+    </header>
+<main>
+{% for message in get_flashed_messages() %}<p role="alert" class="alert">{{ message }}</p>{% endfor %}
+{% set lessons = {'research':'Research defense preparation','nlp':'Text classification','vision':'Image features'} %}
+{% set descriptions = {'research':'Review the defense checklist and confirm access to the required materials.','nlp':'Explore how text is normalized and classified into meaningful categories.','vision':'Review the examples before starting the image features exercise.'} %}
+{% if role == 'Student' or page == 'Courses' %}
+  {% if page == 'Course Home' %}
+    <a class="text-button" href="{{ url_for('index', view='Courses') }}">All courses</a>
+    <div class="hero"><div><span class="eyebrow">{{ courses[course].code }}</span><h1>{{ courses[course].title }}</h1><p>{{ courses[course].professor }} · First semester</p></div></div>
+    <section class="announcement"><h2>{{ lessons[course] }}</h2><p>{{ descriptions[course] }}</p>
+      <a class="primary course-action" href="{{ url_for('index', course=course, chat='1', compose='1') }}">Raise a course concern</a>
+    </section>
+  {% else %}
+    <div class="dashboard-header"><div><span class="eyebrow">First semester</span><h1>{{ 'Courses' if page == 'Courses' else 'Welcome, ' + student + '.' }}</h1></div></div>
+    <section aria-labelledby="course-list-heading">
+      <div class="section-heading"><h2 id="course-list-heading">Your courses</h2></div>
+      <div class="course-grid">{% for id, item in courses.items() if role == 'Student' or id == course %}
+        <a class="course-card dashboard-course" href="{{ url_for('index', role=role, course=id) }}">
+          <span class="course-code">{{ item.code }}</span><strong>{{ item.title }}</strong><small>{{ item.professor }}</small><span class="course-lesson">{{ lessons[id] }}</span>
+        </a>
+      {% endfor %}</div>
+    </section>
+    {% if page == 'Dashboard' %}
+      <aside class="dashboard-updates"><h2>Announcements</h2><h3>Research defense preparation</h3><p>{{ descriptions.research }}</p>
+        <a class="text-button" href="{{ url_for('index', course='research') }}">View research course</a>
+      </aside>
+    {% endif %}
+  {% endif %}
+  {% if role == 'Student' %}
+  <details class="chat" {{ 'open' if chat }}>
+    <summary>Concerns <span class="unread-count">{{ unread if unread else "" }}</span></summary>
+    <div class="chat-body">
+      <header class="chat-heading">
+        <div><strong>{{ 'Conversation' if selected else 'My concerns' }}</strong><small>Course support</small></div>
+        <button type="button" class="icon-button" data-close-chat aria-label="Minimize concerns">−</button>
+      </header>
+      <div class="chat-content">
+        {% if selected %}
+          <a class="text-button" href="{{ url_for('index', course=course, chat='1', archived='1' if archived else '') }}">Back to concerns</a>
+          {{ thread(selected) }}
+        {% else %}
+          {% if course and not archived %}
+            <details class="composer" {{ 'open' if request.args.get('compose') == '1' }}>
+              <summary class="primary composer-open">New concern</summary>
+              <form method="post" action="{{ url_for('change_ticket') }}" class="stack">{{ fields('create') }}
+                <p class="concern-route"><strong>{{ courses[course].title }}</strong><small>To {{ courses[course].professor }}</small></p>
+                <label>Message<textarea name="message" placeholder="Describe what happened…" required maxlength="2000"></textarea></label>
+                <div class="panel-actions"><button class="primary">Submit concern</button><button type="button" class="text-button" data-cancel-compose>Back to concerns</button></div>
+              </form>
+            </details>
+          {% elif not archived %}<p class="muted">Open a course to send a concern to its professor.</p>{% endif %}
+          <div class="chat-list">
+            <div class="chat-list-heading"><h2>{{ 'Archived tickets' if archived else 'Active tickets' }}</h2>
+              <a href="{{ url_for('index', course=course, chat='1', archived='' if archived else '1') }}">{{ 'Active tickets' if archived else 'Archived tickets' }}</a>
+            </div>
+            {{ ticket_list() }}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </details>
+  {% endif %}
+{% else %}
+  <h1>{{ 'Concerns Inbox' if role == 'Professor' else view }}</h1>
+  {% if role == 'Administrator' and view == 'Overview' %}
+    <div class="courses">
+      {% for key, label in [('open','Open'), ('high','High priority'), ('unassigned','Unassigned'), ('resolved','Resolved')] %}
+        <a class="course" href="{{ url_for('index', role=role, view='Ticket Queue', metric=key) }}"><strong>{{ label }}</strong><span>{{ metrics[key] }}</span></a>
+      {% endfor %}
+    </div>
+    <h2>Priority queue</h2>
+    {{ ticket_list() }}
+  {% endif %}
+  {% if role == 'Professor' or view == 'Ticket Queue' %}
+  {% if role == 'Professor' %}<p id="professor-context" class="muted">{{ courses[course].professor }} · {{ courses[course].title }}</p>{% endif %}
+  <form method="get" class="filters" id="inbox-filters">
+    <input type="hidden" name="role" value="{{ role }}"><input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="metric" value="{{ metric }}">
+    <label>{{ 'Demo professor' if role == 'Professor' else 'Course' }}<select name="course">
+      {% if role == 'Administrator' %}<option value="">All courses</option>{% endif %}
+      {% for id, item in courses.items() %}<option value="{{ id }}" {{ 'selected' if course == id }}>{{ item.professor if role == 'Professor' else item.title }}</option>{% endfor %}
+    </select></label>
+    <label>Search tickets<input type="search" name="q" value="{{ search }}"></label>
+    <label>Status<select name="status"><option value="">All statuses</option>{% for option in statuses %}<option {{ 'selected' if status == option }}>{{ option }}</option>{% endfor %}</select></label>
+    <noscript><button>Apply filters</button></noscript>
+  </form>
+  {% if role == 'Professor' %}<nav class="tabs" aria-label="Ticket categories">{% for item, label in tabs.items() %}<a class="{{ 'active' if item == tab }}" href="{{ url_for('index', role=role, course=course, tab=item) }}">{{ label }}</a>{% endfor %}</nav>{% endif %}
+  {{ ticket_list() }}
+  {% endif %}
+  {% if selected %}<section class="detail">{{ thread(selected) }}</section>{% endif %}
+  {% if role == 'Administrator' and view == 'Recurring Issues' %}
+    <section><h2>Recurring issues</h2>
+      {% for (id, category), total in recurring.items() %}<p>{{ courses[id].title }} · {{ category }} · {{ total }} students</p>
+      {% else %}<p class="muted">No recurring issues in this workspace.</p>{% endfor %}
+    </section>
+  {% endif %}
+{% endif %}
+</main>
+  </div>
+</div>
+</body></html>

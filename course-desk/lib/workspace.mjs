@@ -697,11 +697,55 @@ export function applyAction(state, action, { id, at }) {
     });
     return { tickets: [created, ...state.tickets] };
   }
+  if (kind === "deleteAllArchived" && role === "Student") {
+    const remaining = state.tickets.filter(
+      (item) => !isDemoStudent(item) || !item.archived,
+    );
+    if (remaining.length === state.tickets.length)
+      throw new Error("This action is unavailable.");
+    return { ...state, tickets: remaining };
+  }
+  if (kind === "deleteAllProfessorArchived" && role === "Professor") {
+    if (!courses.some((course) => course.id === action.professorCourse))
+      throw new Error("Choose a course.");
+    const remaining = state.tickets.filter(
+      (item) =>
+        item.course !== action.professorCourse || !item.professorArchived,
+    );
+    if (remaining.length === state.tickets.length)
+      throw new Error("This action is unavailable.");
+    return { ...state, tickets: remaining };
+  }
   const ticket = state.tickets.find((item) => item.id === ticketId);
   if (!ticket || (role === "Student" && !isDemoStudent(ticket)))
     throw new Error("This ticket is unavailable in this view.");
   if (role === "Professor" && action.professorCourse !== ticket.course)
     throw new Error("This ticket belongs to another subject.");
+  if (kind === "deleteArchived" && role === "Student" && ticket.archived)
+    return {
+      ...state,
+      tickets: state.tickets.filter((item) => item.id !== ticketId),
+    };
+  if (
+    kind === "deleteProfessorArchived" &&
+    role === "Professor" &&
+    ticket.professorArchived
+  )
+    return {
+      ...state,
+      tickets: state.tickets.filter((item) => item.id !== ticketId),
+    };
+  if (kind === "refineAnalysis" && role === "Student") {
+    const latest = ticket.messages.findLast((message) => message.role === "Student");
+    if (!latest || latest.id !== action.messageId || ticket.status === "Resolved") return state;
+    validateAnalysis(action.analysis);
+    return {
+      ...state,
+      tickets: state.tickets.map((item) =>
+        item.id === ticketId ? { ...item, analysis: action.analysis } : item,
+      ),
+    };
+  }
   const next = { ...ticket };
   let event;
   if (

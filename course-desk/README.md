@@ -39,3 +39,9 @@ The pretrained model files download to the browser on first use. Inference runs 
 - `npm test` runs optional automated checks.
 - `npm run build` builds the full Next.js app.
 - `npm run build:site` exports a browser-storage demo to `out/`.
+
+## Share tickets across devices
+
+Team members running CourseDesk against the same Supabase project see the same ticket workspace automatically. Keep the app open and it checks for new tickets and replies every four seconds. The dataset stays in the project files and is shared through Git.
+
+If your team previously set `SUPABASE_WORKSPACE_ID` on every device, keep the same value to continue using that workspace. A new setup needs only the Supabase URL and server secret. Earlier browser-specific workspace records are retained separately. Use fictional or de-identified data in the demo because the role selector gives people in this workspace access to all views.

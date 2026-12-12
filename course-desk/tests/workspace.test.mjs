@@ -274,6 +274,51 @@ test("student actions cannot update another demo student ticket or staff-only fi
   );
 });
 
+test("students can permanently delete only their own archived ticket", () => {
+  const state = perform(sampleWorkspace(), "archive", "Student", true, {
+    ticketId: "CD-101",
+  });
+  const deleted = perform(state, "deleteArchived", "Student", undefined, {
+    ticketId: "CD-101",
+  });
+  assert.deepEqual(
+    deleted.tickets.map((ticket) => ticket.id),
+    ["CD-102", "CD-103", "CD-104", "CD-105"],
+  );
+  assert.throws(
+    () =>
+      perform(state, "deleteArchived", "Student", undefined, {
+        ticketId: "CD-102",
+      }),
+    /unavailable/,
+  );
+  assert.throws(
+    () =>
+      perform(state, "deleteArchived", "Student", undefined, {
+        ticketId: "CD-104",
+      }),
+    /unavailable/,
+  );
+});
+
+test("students can permanently delete all of their archived tickets only", () => {
+  let state = perform(sampleWorkspace(), "archive", "Student", true, {
+    ticketId: "CD-101",
+  });
+  state = perform(state, "archive", "Student", true, {
+    ticketId: "CD-102",
+  });
+  const deleted = perform(state, "deleteAllArchived", "Student");
+  assert.deepEqual(
+    deleted.tickets.map((ticket) => ticket.id),
+    ["CD-103", "CD-104", "CD-105"],
+  );
+  assert.throws(
+    () => perform(deleted, "deleteAllArchived", "Student"),
+    /unavailable/,
+  );
+});
+
 test("tickets saved with the previous demo name stay available", () => {
   const state = sampleWorkspace();
   state.tickets[0].student = "Alex Rivera";
@@ -358,6 +403,73 @@ test("student and professor archive flags can be changed independently", () => {
   assert.equal(restored.tickets[0].messages.length, 1);
 });
 
+test("professors can permanently delete only archived tickets in their subject", () => {
+  const archived = perform(
+    sampleWorkspace(),
+    "professorArchive",
+    "Professor",
+    true,
+    { ticketId: "CD-101" },
+  );
+  const deleted = perform(
+    archived,
+    "deleteProfessorArchived",
+    "Professor",
+    undefined,
+    { ticketId: "CD-101" },
+  );
+  assert.deepEqual(
+    deleted.tickets.map((ticket) => ticket.id),
+    ["CD-102", "CD-103", "CD-104", "CD-105"],
+  );
+  assert.throws(
+    () =>
+      perform(archived, "deleteProfessorArchived", "Professor", undefined, {
+        ticketId: "CD-102",
+      }),
+    /unavailable/,
+  );
+  assert.throws(
+    () =>
+      perform(archived, "deleteProfessorArchived", "Professor", undefined, {
+        ticketId: "CD-105",
+        professorCourse: "research",
+      }),
+    /another subject/,
+  );
+});
+
+test("professor delete all removes only archived tickets in the selected subject", () => {
+  let state = perform(
+    sampleWorkspace(),
+    "professorArchive",
+    "Professor",
+    true,
+    { ticketId: "CD-101" },
+  );
+  state = perform(state, "professorArchive", "Professor", true, {
+    ticketId: "CD-104",
+  });
+  state = perform(state, "professorArchive", "Professor", true, {
+    ticketId: "CD-105",
+    professorCourse: "nlp",
+  });
+  const deleted = applyAction(
+    state,
+    {
+      kind: "deleteAllProfessorArchived",
+      role: "Professor",
+      professorCourse: "research",
+    },
+    { id: "delete-all-research", at },
+  );
+  assert.deepEqual(
+    deleted.tickets.map((ticket) => ticket.id),
+    ["CD-102", "CD-103", "CD-105"],
+  );
+  assert.equal(deleted.tickets[2].professorArchived, true);
+});
+
 test("unrelated test-case messages keep the selected course and professor", () => {
   const state = perform(sampleWorkspace(), "create", "Student", undefined, {
     course: "nlp",
@@ -370,4 +482,26 @@ test("unrelated test-case messages keep the selected course and professor", () =
   assert.equal(ticket.analysis.priority, "Low");
   assert.equal(ticket.course, "nlp");
   assert.equal(ticket.assignee, "Prof. Magto");
+});
+
+test("background analysis preserves the thread and ignores stale student messages", () => {
+  const at = "2026-12-02T00:00:00.000Z";
+  const created = applyAction({ tickets: [] }, {
+    kind: "create", role: "Student", course: "research", body: "I cannot open the file.",
+  }, { id: "new", at });
+  const saved = applyAction(created, {
+    kind: "priority", role: "Professor", professorCourse: "research", ticketId: "new", value: "Low",
+  }, { id: "override", at });
+  const command = {
+    kind: "refineAnalysis", role: "Student", ticketId: "new", messageId: "new",
+    analysis: { ...saved.tickets[0].analysis, priority: "High" },
+  };
+  const refined = applyAction(saved, command, { id: "analysis", at });
+  assert.equal(refined.tickets[0].analysis.priority, "High");
+  assert.equal(priorityOf(refined.tickets[0]), "Low");
+  assert.deepEqual(refined.tickets[0].messages, saved.tickets[0].messages);
+  const replied = applyAction(refined, {
+    kind: "reply", role: "Student", ticketId: "new", value: "It opens now.",
+  }, { id: "reply", at });
+  assert.equal(applyAction(replied, command, { id: "stale", at }), replied);
 });
